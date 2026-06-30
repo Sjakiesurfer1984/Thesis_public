@@ -1,0 +1,24 @@
+# Production infrastructure: cloud deployment
+# Secrets via environment variables, never plaintext
+
+postgres:
+  dsn: "${MANIFEST_DB_DSN}"
+
+storage:
+  endpoint_url: null
+  access_key: "${STORAGE_ACCESS_KEY}"
+  secret_key: "${STORAGE_SECRET_KEY}"
+  buckets:
+    1: "thesis-tier1"
+    2: "thesis-tier2"
+    3: "thesis-tier3"
+    4: "thesis-tier4"
+
+worker:
+  device: "cuda"
+  heartbeat_interval_seconds: 30
+  stale_timeout_seconds: 300
+
+
+
+

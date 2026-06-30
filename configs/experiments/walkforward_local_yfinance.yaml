@@ -1,0 +1,32 @@
+# Grid A: LOCAL plumbing schedule for the real-data (yfinance, 5-ticker)
+# stack.
+#
+# Same mechanism as the production walkforward.yaml, compressed to fit
+# inside the local yfinance universe's downloaded range (see
+# configs/data_sources/yahoofinance_local.yaml, 2018-01-01 to 2022-12-31)
+# and using a shorter retrain cadence (30 trading days instead of 60).
+#
+# 1 seed per tier (not 10) -- this is a mechanism smoke test on real
+# market data, not a result. It validates that the date-bounded expanding
+# window and the look-ahead buffer behave correctly against real,
+# irregular trading calendars (holidays, early closes) before the full
+# ~250-300 ticker production run.
+
+type: walkforward
+
+seeds:
+  1: [0]
+  2: [0]
+  3: [0]
+  4: [0]
+
+walkforward_period_days: 30
+
+train_start: "2018-01-01"
+train_end:   "2020-06-30"
+val_start:   "2020-07-01"
+val_end:     "2021-06-30"
+test_start:  "2021-07-01"
+test_end:    "2022-12-30"
+
+

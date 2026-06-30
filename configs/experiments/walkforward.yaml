@@ -1,0 +1,33 @@
+# Grid A: main walk-forward experiment -- PRODUCTION, locked thesis dates.
+#
+# This is the canonical schedule (thesis Section 3.6.1). Checkpoint count is
+# derived from walkforward_period_days and the real NYSE trading calendar
+# between test_start and test_end -- never hardcoded. At a 60-trading-day
+# cadence, the locked test window currently resolves to 13 checkpoints
+# (see the note in the README under "checkpoint count"). Data source comes
+# from the --data-source flag, not this file.
+#
+# For local plumbing tests, use walkforward_local_synthetic.yaml or
+# walkforward_local_yfinance.yaml instead -- same mechanism, smaller scale.
+
+type: walkforward
+
+# 10 seeds for all four tiers, per thesis Table 2 (compute budget).
+seeds:
+  1: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  2: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  3: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  4: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+
+walkforward_period_days: 60
+
+# Locked thesis date boundaries (Section 3.6.1). Do not change these for
+# the headline H1/H2/H3 results.
+train_start: "2014-01-01"
+train_end:   "2019-12-31"
+val_start:   "2020-01-01"
+val_end:     "2021-12-31"
+test_start:  "2022-01-03"
+test_end:    "2024-12-31"
+
+

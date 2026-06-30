@@ -1,0 +1,22 @@
+# Tier 1: Static GCN baseline (reference baseline)
+# Architecture and hyperparameters only
+
+tier: 1
+
+# Architecture
+in_dim: 6
+hidden_dim: 64
+num_heads: 4
+
+# Hyperparameters
+learning_rate: 0.0005
+dropout: 0.2
+max_epochs: 100
+early_stopping_patience: 20
+
+# Tier 1 specific: fixed at 0.3, never swept
+correlation_threshold: 0.3
+
+
+
+

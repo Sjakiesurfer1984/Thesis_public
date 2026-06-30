@@ -1,0 +1,18 @@
+# Grid C: LR/dropout pilot sweep -- PRODUCTION.
+# Has no prerequisites, runs immediately on workers.
+#
+# 3 tuning seeds (the documented original design: ~90 Grid C jobs total).
+# A single seed is not enough to trust which LR/dropout combination
+# actually generalises rather than just winning on one lucky
+# initialisation -- the whole point of tuning on a held-out validation
+# set is undermined if the tuning result itself is noisy.
+#
+# For local plumbing tests, use hyperparameter_local.yaml instead.
+
+type: hyperparameter
+
+learning_rate_grid: [0.0001, 0.0005, 0.001]
+dropout_grid: [0.1, 0.2, 0.3]
+tuning_seeds: [0, 1, 2]
+
+

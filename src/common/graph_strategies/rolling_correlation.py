@@ -1,0 +1,99 @@
+"""Tier 2's graph: rolling Pearson correlation, recomputed every 20 trading days.
+
+Unlike Tier 1's StaticCorrelationStrategy which computes ONE graph and freezes
+it, this strategy produces a SEQUENCE of graphs. Every 20 trading days, the
+correlation matrix is recomputed from a trailing 60-day window of log returns,
+thresholded, and used as the adjacency for the next 20 days.
+
+The 20-day recomputation cadence is independent of the 60-day model retrain
+cadence (thesis Section 3.6.1). Graph recomputation refreshes the relational
+structure; model retraining updates the model's parameters. Decoupling them
+lets the graph track structural shifts at a finer time scale than full
+retraining permits.
+
+The threshold value is selected by Grid B (the threshold sweep). Candidates
+are {0.2, 0.3, 0.4, 0.5, 0.6}. The winner is baked into the config before
+Grid A runs.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+import torch
+
+from src.common.graph_strategies.base import GraphConstructionStrategy
+
+
+class RollingCorrelationStrategy(GraphConstructionStrategy):
+    """Builds a rolling correlation graph, recomputed every recompute_every days.
+
+    Arguments
+    ---------
+    threshold:
+        Absolute correlation threshold |r| > threshold. Selected by Grid B.
+    window_days:
+        Trailing window length for the correlation computation. 60 per thesis.
+    recompute_every:
+        How often (in trading days) to rebuild the graph. 20 per thesis.
+    """
+
+    def __init__(
+        self,
+        threshold: float = 0.3,
+        window_days: int = 60,
+        recompute_every: int = 20,
+    ) -> None:
+        self._threshold = threshold
+        self._window_days = window_days
+        self._recompute_every = recompute_every
+        self._current_graph: torch.Tensor | None = None
+        self._days_since_recompute: int = 0
+
+    def build(self, returns_by_ticker: dict[str, pd.Series]) -> torch.Tensor:
+        """Build a graph from the most recent window_days of returns.
+
+        Called once to set up the initial graph. For subsequent days, call
+        maybe_recompute() which only rebuilds when recompute_every days
+        have elapsed.
+        """
+        tickers = sorted(returns_by_ticker.keys())
+        returns_matrix = pd.DataFrame(returns_by_ticker)[tickers]
+
+        # Use only the most recent window_days
+        recent = returns_matrix.iloc[-self._window_days:]
+        corr = recent.corr().to_numpy()
+
+        n = len(tickers)
+        adjacency = (np.abs(corr) > self._threshold).astype(np.float32)
+        np.fill_diagonal(adjacency, 1.0)  # self-loops
+
+        src, dst = np.nonzero(adjacency)
+        self._current_graph = torch.tensor(np.stack([src, dst]), dtype=torch.long)
+        self._days_since_recompute = 0
+        return self._current_graph
+
+    def maybe_recompute(
+        self, returns_by_ticker: dict[str, pd.Series]
+    ) -> torch.Tensor:
+        """Return the current graph, recomputing if recompute_every days have passed.
+
+        Called once per trading day by the training loop. Most calls return
+        the cached graph without any computation. Every 20th call triggers
+        a full correlation recomputation.
+        """
+        self._days_since_recompute += 1
+        if (
+            self._current_graph is None
+            or self._days_since_recompute >= self._recompute_every
+        ):
+            return self.build(returns_by_ticker)
+        return self._current_graph
+
+    def reset(self) -> None:
+        """Clear cached graph. Called at the start of each checkpoint."""
+        self._current_graph = None
+        self._days_since_recompute = 0
+
+
+
+

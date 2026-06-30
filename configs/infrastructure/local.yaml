@@ -1,0 +1,24 @@
+# Local infrastructure: docker-compose services
+# Never contains model params or experiment params
+
+postgres:
+  dsn: "postgresql://postgres:postgres@postgres:5432/manifest"
+
+storage:
+  endpoint_url: "http://minio:9000"
+  access_key: "minioadmin"
+  secret_key: "minioadmin"
+  buckets:
+    1: "tier1-local"
+    2: "tier2-local"
+    3: "tier3-local"
+    4: "tier4-local"
+
+worker:
+  device: "cpu"
+  heartbeat_interval_seconds: 5
+  stale_timeout_seconds: 20
+
+
+
+

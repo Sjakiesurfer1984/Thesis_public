@@ -1,0 +1,83 @@
+"""Model configuration: architecture and hyperparameters only.
+
+One YAML per tier. Each tier's YAML contains exactly the fields its model
+actually uses. No dead fields, no fields that mean nothing for a given tier.
+
+Tier 1: GCN baseline. No rolling graph, fixed correlation_threshold=0.3.
+Tier 2: TGN with rolling correlation graph. Has rolling_window_days and
+        graph_recompute_every_days because both are configurable graph params.
+        correlation_threshold is swept via Grid B, stored here as a default.
+Tier 3: Latent attention TGN. No graph parameters at all.
+Tier 4: Transformer baseline. No graph parameters at all.
+
+Grid C per-job overrides arrive via job.hyperparams and are applied at the
+point of use inside each train_unit: float(job.hyperparams.get("learning_rate",
+context.model_config.learning_rate)).
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Optional
+
+import yaml
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    """Architecture and hyperparameters for one tier's model.
+
+    Optional fields are None unless the tier needs them:
+      correlation_threshold: Tier 1 (fixed at 0.3) and Tier 2 (swept by Grid B).
+      rolling_window_days: Tier 2 only (60). The window over which the rolling
+                           Pearson correlation is computed.
+      graph_recompute_every_days: Tier 2 only (20). How often the rolling
+                                   correlation matrix is rebuilt.
+    """
+    tier: int
+
+    # Architecture (every tier has these)
+    in_dim: int
+    hidden_dim: int
+    num_heads: int
+
+    # Hyperparameters (Grid C may override via job.hyperparams)
+    learning_rate: float
+    dropout: float
+    max_epochs: int
+    early_stopping_patience: int
+
+    # Tier 1 and Tier 2 only
+    correlation_threshold: Optional[float] = None
+
+    # Tier 2 only
+    rolling_window_days: Optional[int] = None
+    graph_recompute_every_days: Optional[int] = None
+
+
+def load_model_config(path: str) -> ModelConfig:
+    with open(path, encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+
+    return ModelConfig(
+        tier=int(raw["tier"]),
+        in_dim=int(raw.get("in_dim", 6)),
+        hidden_dim=int(raw.get("hidden_dim", 64)),
+        num_heads=int(raw.get("num_heads", 4)),
+        learning_rate=float(raw["learning_rate"]),
+        dropout=float(raw["dropout"]),
+        max_epochs=int(raw.get("max_epochs", 30)),
+        early_stopping_patience=int(raw.get("early_stopping_patience", 5)),
+        correlation_threshold=(
+            float(raw["correlation_threshold"]) if "correlation_threshold" in raw else None
+        ),
+        rolling_window_days=(
+            int(raw["rolling_window_days"]) if "rolling_window_days" in raw else None
+        ),
+        graph_recompute_every_days=(
+            int(raw["graph_recompute_every_days"]) if "graph_recompute_every_days" in raw else None
+        ),
+    )
+
+
+
+

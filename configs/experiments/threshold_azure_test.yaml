@@ -1,0 +1,9 @@
+# configs/experiments/threshold_azure_test.yaml
+# Grid B -- AZURE FREE-TIER SMOKE TEST ONLY.
+# Single threshold candidate, single seed. 1 job total.
+
+type: threshold
+
+candidates: [0.3]
+tuning_seeds: [0]
+

@@ -1,0 +1,14 @@
+# Grid B: Tier 2 correlation threshold sweep -- PRODUCTION.
+# Prerequisite: Grid C tier 2 must be done.
+#
+# 3 tuning seeds, matching hyperparameter.yaml, for the same reason:
+# picking a threshold winner off a single seed is not a robust selection.
+#
+# For local plumbing tests, use threshold_local.yaml instead.
+
+type: threshold
+
+candidates: [0.2, 0.3, 0.4, 0.5, 0.6]
+tuning_seeds: [0, 1, 2]
+
+

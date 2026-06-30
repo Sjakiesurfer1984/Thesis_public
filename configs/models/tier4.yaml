@@ -1,0 +1,20 @@
+# Tier 4: Multivariate Transformer baseline
+# Architecture and hyperparameters only
+# No graph and no memory
+
+tier: 4
+
+# Architecture
+in_dim: 6
+hidden_dim: 64
+num_heads: 4
+
+# Hyperparameters
+learning_rate: 0.0005
+dropout: 0.2
+max_epochs: 100
+early_stopping_patience: 20
+
+
+
+

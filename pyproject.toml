@@ -1,0 +1,24 @@
+[project]
+name = "thesis-training-scaffold"
+version = "0.1.0"
+description = "Walk-forward training orchestration for the four-tier GNN volatility forecasting experiment"
+requires-python = ">=3.11"
+dependencies = [
+    "psycopg2-binary==2.9.9",
+    "boto3==1.34.144",
+    "PyYAML==6.0.1",
+    "pandas==2.2.2",
+    "numpy==1.26.4",
+    "scipy>=1.12",
+    "yfinance>=0.2.40",
+    "wandb>=0.16",
+    "pandas_market_calendars>=4.4",  # exact NYSE trading-day counts for checkpoint scheduling
+    "azure-storage-blob==12.20.0",  # Azure Blob backend for storage_repository
+]
+
+# This is a deployable application (orchestration scripts + src/), not a
+# library to be built and installed as its own package. Without this, uv
+# tries to build a wheel for "thesis-training-scaffold" itself and fails,
+# since the layout doesn't match what a publishable package looks like.
+[tool.uv]
+package = false

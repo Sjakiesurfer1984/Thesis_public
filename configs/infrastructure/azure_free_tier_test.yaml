@@ -1,0 +1,22 @@
+# Infrastructure for the Azure free-tier smoke test. Same shape as
+# production.yaml, device: cpu instead of cuda, and separate -test bucket
+# names so this never collides with real production results if you reuse
+# the same storage account later.
+
+postgres:
+  dsn: "${MANIFEST_DB_DSN}"
+
+storage:
+  endpoint_url: null
+  access_key: "${STORAGE_ACCESS_KEY}"
+  secret_key: "${STORAGE_SECRET_KEY}"
+  buckets:
+    1: "thesis-tier1-test"
+    2: "thesis-tier2-test"
+    3: "thesis-tier3-test"
+    4: "thesis-tier4-test"
+
+worker:
+  device: "cpu"
+  heartbeat_interval_seconds: 30
+  stale_timeout_seconds: 300

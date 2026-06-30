@@ -1,0 +1,24 @@
+# Tier 2: TGN with rolling heuristic correlation graph
+# Architecture and hyperparameters only
+
+tier: 2
+
+# Architecture
+in_dim: 6
+hidden_dim: 64
+num_heads: 4
+
+# Hyperparameters
+learning_rate: 0.0005
+dropout: 0.2
+max_epochs: 100
+early_stopping_patience: 20
+
+# Tier 2 specific: rolling graph parameters
+correlation_threshold: 0.3            # swept by Grid B
+rolling_window_days: 60               # window over which Pearson correlation is computed
+graph_recompute_every_days: 20        # how often the graph is rebuilt
+
+
+
+

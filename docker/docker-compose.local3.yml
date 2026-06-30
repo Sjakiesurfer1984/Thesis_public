@@ -1,0 +1,62 @@
+# Third local stack: real yfinance data, ports 5434/9004/9005
+# Run alongside the synthetic stacks:
+#   docker compose -f docker/docker-compose.local3.yml -p thesis3 up --build
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: manifest
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9005"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9004:9000"
+      - "9005:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  experiment:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    command:
+      [
+        "python", "scripts/run_experiment.py",
+        "--infra", "configs/infrastructure/local.yaml",
+        "--models",
+          "configs/models/tier1.yaml",
+          "configs/models/tier2.yaml",
+          "configs/models/tier3.yaml",
+          "configs/models/tier4.yaml",
+        "--hyperparameter", "configs/experiments/hyperparameter_local.yaml",
+        "--threshold", "configs/experiments/threshold_local.yaml",
+        "--walkforward", "configs/experiments/walkforward_local_yfinance.yaml",
+        "--data-source", "configs/data_sources/yahoofinance_local.yaml",
+        "--expected-checkpoints", "13",
+      ]
+
+
+
+

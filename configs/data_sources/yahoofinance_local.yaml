@@ -1,0 +1,11 @@
+# Reduced yfinance universe for local plumbing tests with real data
+# 5 large-cap US stocks, 5 years of daily OHLCV
+# Covers enough history for the 80/20 train/val split with meaningful results
+type: yahoofinance
+tickers: ["AAPL", "MSFT", "GOOGL", "NVDA", "AMZN"]
+start_date: "2018-01-01"
+end_date: "2022-12-31"
+
+
+
+

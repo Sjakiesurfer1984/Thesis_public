@@ -1,0 +1,198 @@
+"""TrainValData and DataModule: date-aware data loading and splitting.
+
+Single responsibility: given a data source config, a seed, and a job's
+(job_type, checkpoint_idx) against the locked WalkForwardConfig schedule,
+produce a TrainValData object that every tier trainer can consume. No
+model logic, no graph logic, no metrics. Just data.
+
+THIS REPLACES THE PREVIOUS 80/20 SPLIT. The previous DataModule ignored
+job_type and checkpoint_idx entirely and applied a blind 80/20 split on
+whatever data was loaded, which meant every checkpoint of a walk-forward
+run trained and evaluated on identical data -- the walk-forward retraining
+schedule was not actually happening. This version implements the thesis's
+two distinct splitting regimes (Section 3.6.1):
+
+  Grid C / Grid B (job_type in {"hyperparam_sweep", "threshold_sweep"}):
+      Train on [train_start, train_end]. Evaluate on [val_start, val_end].
+      Same split for every job regardless of checkpoint_idx (always 0).
+
+  Grid A (job_type == "walkforward"):
+      Expanding window. Checkpoint i trains on everything from train_start
+      up to the start of test chunk i, and is evaluated on that one
+      walkforward_period_days-sized chunk of the test period only.
+
+TrainValData also carries `initial_train_days`: the LOCKED, checkpoint-
+independent [train_start, train_end] window with the 5-trading-day look-
+ahead buffer applied (thesis Section 3.7.2). This is used only by Tier 1
+to build its frozen correlation graph, which must be computed once from
+the original training period and never recomputed at any checkpoint --
+unlike `train_days`, which legitimately expands at every checkpoint for
+weight retraining.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+import numpy as np
+import pandas as pd
+import torch
+
+from src.common.config.data_source import DataSourceConfig
+from src.common.config.experiment import WalkForwardConfig
+from src.common.data import load_universe
+from src.common.data.synthetic import compute_features_and_target, FEATURE_NAMES
+
+# Thesis Section 3.7.2: any correlation window must end at least one full
+# target-window length (5 trading days) before the start of the target
+# window it could otherwise leak into.
+LOOKAHEAD_BUFFER_DAYS = 5
+
+
+@dataclass
+class TrainValData:
+    """Immutable bundle of everything a trainer needs to access data."""
+
+    tickers: list[str]
+    train_days: pd.Index  # weight-training window (expands per checkpoint for Grid A)
+    val_days: (
+        pd.Index
+    )  # evaluation window (val period for Grid C/B; one test chunk for Grid A)
+    per_ticker: dict[str, pd.DataFrame]  # columns: FEATURE_NAMES + "target"
+    total_days: int  # len(train_days) + len(val_days)
+    initial_train_days: (
+        pd.Index
+    )  # locked train_start..train_end window minus buffer; Tier 1 graph only
+
+    def day_tensor(self, day) -> tuple[torch.Tensor, torch.Tensor]:
+        """Convert one trading day into (features, targets) tensors.
+
+        Returns
+        -------
+        x : (num_tickers, num_features)
+        y : (num_tickers,)
+        """
+        x = torch.tensor(
+            np.stack(
+                [
+                    self.per_ticker[t].loc[day, FEATURE_NAMES].to_numpy()
+                    for t in self.tickers
+                ]
+            ),
+            dtype=torch.float32,
+        )
+        y = torch.tensor(
+            np.stack([self.per_ticker[t].loc[day, "target"] for t in self.tickers]),
+            dtype=torch.float32,
+        )
+        return x, y
+
+
+class DataModule:
+    """Loads the universe and builds the date-bounded train/val split."""
+
+    def __init__(self, data_source: DataSourceConfig, seed: int) -> None:
+        self._data_source = data_source
+        self._seed = seed
+
+    def load(
+        self,
+        job_type: str,
+        checkpoint_idx: int,
+        schedule: WalkForwardConfig,
+    ) -> TrainValData:
+        universe = load_universe(self._data_source, self._seed)
+        per_ticker = {t: compute_features_and_target(df) for t, df in universe.items()}
+        tickers = sorted(per_ticker.keys())
+
+        common_index = per_ticker[tickers[0]].index
+        for t in tickers[1:]:
+            common_index = common_index.intersection(per_ticker[t].index)
+        common_index = common_index.sort_values()
+
+        train_start = pd.Timestamp(schedule.train_start)
+        train_end = pd.Timestamp(schedule.train_end)
+        val_start = pd.Timestamp(schedule.val_start)
+        val_end = pd.Timestamp(schedule.val_end)
+        test_start = pd.Timestamp(schedule.test_start)
+        test_end = pd.Timestamp(schedule.test_end)
+
+        # The locked, checkpoint-independent window for Tier 1's frozen graph.
+        # Buffered so the correlation window ends >= 5 trading days before
+        # train_end, which is itself before val_start -- so the buffer is
+        # conservative with respect to the actual first target window.
+        initial_window = common_index[
+            (common_index >= train_start) & (common_index <= train_end)
+        ]
+        if len(initial_window) > LOOKAHEAD_BUFFER_DAYS:
+            initial_train_days = initial_window[:-LOOKAHEAD_BUFFER_DAYS]
+        else:
+            initial_train_days = (
+                initial_window  # too little data to buffer; use what exists
+            )
+
+        if job_type in ("hyperparam_sweep", "threshold_sweep"):
+            # Grid C / Grid B: tune on the locked train -> val split.
+            train_days = common_index[
+                (common_index >= train_start) & (common_index <= train_end)
+            ]
+            val_days = common_index[
+                (common_index >= val_start) & (common_index <= val_end)
+            ]
+            if len(train_days) == 0 or len(val_days) == 0:
+                raise ValueError(
+                    f"tuning split produced an empty window: "
+                    f"train_days={len(train_days)}, val_days={len(val_days)}. "
+                    f"the loaded data must cover {schedule.train_start} .. {schedule.val_end}; "
+                    f"check the data source date range."
+                )
+
+        elif job_type == "walkforward":
+            # Grid A: expanding window. Checkpoint i trains on everything
+            # from train_start up to the start of test chunk i, and is
+            # evaluated on that chunk only.
+            test_days = common_index[
+                (common_index >= test_start) & (common_index <= test_end)
+            ]
+            if len(test_days) == 0:
+                raise ValueError(
+                    f"no trading days found in the locked test window "
+                    f"{schedule.test_start} .. {schedule.test_end}. "
+                    f"check the data source date range."
+                )
+            chunk_start_pos = checkpoint_idx * schedule.walkforward_period_days
+            chunk_end_pos = min(
+                chunk_start_pos + schedule.walkforward_period_days, len(test_days)
+            )
+            if chunk_start_pos >= len(test_days):
+                raise ValueError(
+                    f"checkpoint_idx={checkpoint_idx} starts beyond the test period "
+                    f"({len(test_days)} test trading days at period="
+                    f"{schedule.walkforward_period_days}). this means the seeded "
+                    f"checkpoint count does not match what the loaded data actually "
+                    f"covers -- check that the data source spans the full locked "
+                    f"test window {schedule.test_start} .. {schedule.test_end}."
+                )
+            val_days = test_days[chunk_start_pos:chunk_end_pos]
+            chunk_start_date = val_days[0]
+            train_days = common_index[common_index < chunk_start_date]
+            if len(train_days) == 0:
+                raise ValueError(
+                    "expanding training window is empty before the first test "
+                    "chunk. check that the data source covers the full locked "
+                    f"training window starting at {schedule.train_start}."
+                )
+
+        else:
+            raise ValueError(f"unknown job_type: {job_type!r}")
+
+        return TrainValData(
+            tickers=tickers,
+            train_days=train_days,
+            val_days=val_days,
+            per_ticker=per_ticker,
+            total_days=len(train_days) + len(val_days),
+            initial_train_days=initial_train_days,
+        )
+
+

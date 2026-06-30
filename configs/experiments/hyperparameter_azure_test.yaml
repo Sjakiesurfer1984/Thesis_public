@@ -1,0 +1,11 @@
+# configs/experiments/hyperparameter_azure_test.yaml
+# Grid C -- AZURE FREE-TIER SMOKE TEST ONLY.
+# Single LR, single dropout, single seed. This is not a sweep, it is just
+# "does Grid C run end to end on this VM." 4 jobs total (1 per tier).
+
+type: hyperparameter
+
+learning_rate_grid: [0.0005]
+dropout_grid: [0.2]
+tuning_seeds: [0]
+

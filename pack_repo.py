@@ -14,16 +14,13 @@ IGNORE_DIRS = {
     "logs",
     "data",
     "docs",
-    "TradingBot.egg-info",
-    "Bot.zip",
     "tests",
-    "TradingBot_mapped",
     "codebase.txt",
     "uv.lock",
     ".dependencygraph",
     "out",
 }
-ALLOWED_EXTENSIONS = {".py", ".md", ".json", ".yaml", ".yml", ".ini"}
+ALLOWED_EXTENSIONS = {".py", ".md", ".json", ".yaml", ".yml", ".ini", ".ps1", ".bat", ".sh", ".txt"}
 
 with open("codebase.txt", "w", encoding="utf-8") as outfile:
     for root, dirs, files in os.walk("."):

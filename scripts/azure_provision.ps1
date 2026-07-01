@@ -115,43 +115,79 @@ function Build-ProductionConfig {
 
 function New-ResourceGroup {
     param($Config)
+
     Write-Host "=== Resource Group ===" -ForegroundColor Cyan
-    az group create `
+
+    $null = az group create `
         --name     $Config.ResourceGroup.Name `
         --location $Config.ResourceGroup.Location
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to create Resource Group."
+    }
+
+    Write-Host "Resource Group created." -ForegroundColor Green
 }
 
 
 function New-ContainerRegistry {
     param($Config)
+
     Write-Host "=== Container Registry ===" -ForegroundColor Cyan
-    az acr create `
+
+    $null = az acr create `
         --resource-group $Config.ResourceGroup.Name `
         --name           $Config.Registry.Name `
         --sku            $Config.Registry.Sku
-    # Pass --resource-group explicitly to avoid az acr login resolving the
-    # registry name against a stale cached reference in a different resource
-    # group from a previous project on the same subscription.
-    az acr login `
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to create Azure Container Registry."
+    }
+
+    $null = az acr login `
         --name           $Config.Registry.Name `
         --resource-group $Config.ResourceGroup.Name
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to login to Azure Container Registry."
+    }
+
+    Write-Host "Container Registry ready." -ForegroundColor Green
 }
 
 
 function Publish-DockerImage {
     param($Config)
+
     Write-Host "=== Build and Push Docker Image ===" -ForegroundColor Cyan
+
     $fullTag = "$($Config.Registry.Name).azurecr.io/$($Config.Image.Tag)"
-    docker build -t $fullTag -f $Config.Image.Dockerfile .
+
+    docker build --progress=plain `
+        -t $fullTag `
+        -f $Config.Image.Dockerfile .
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker build failed."
+    }
+
     docker push $fullTag
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker push failed."
+    }
+
+    Write-Host "Docker image published." -ForegroundColor Green
 }
 
 
 function New-DatabaseServer {
     param($Config)
+
     Write-Host "=== PostgreSQL ===" -ForegroundColor Cyan
 
-    az postgres flexible-server create `
+    # Create the PostgreSQL server.
+    $null = az postgres flexible-server create `
         --resource-group $Config.ResourceGroup.Name `
         --name           $Config.Database.ServerName `
         --location       $Config.ResourceGroup.Location `
@@ -162,41 +198,71 @@ function New-DatabaseServer {
         --storage-size   $Config.Database.StorageGb `
         --public-access  0.0.0.0
 
-    az postgres flexible-server db create `
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to create PostgreSQL Flexible Server."
+    }
+
+    # Create the manifest database.
+    $null = az postgres flexible-server db create `
         --resource-group $Config.ResourceGroup.Name `
         --server-name    $Config.Database.ServerName `
         --database-name  $Config.Database.DatabaseName
 
-    $dsn = "postgresql://$($Config.Database.AdminUser):$($Config.Database.AdminPassword)" +
-           "@$($Config.Database.ServerName).postgres.database.azure.com:5432/$($Config.Database.DatabaseName)"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to create PostgreSQL database."
+    }
 
-    Write-Host "Database ready. DSN captured." -ForegroundColor Green
+    # Construct the DSN used by the Python application.
+    $dsn = "postgresql://$($Config.Database.AdminUser):$($Config.Database.AdminPassword)@$($Config.Database.ServerName).postgres.database.azure.com:5432/$($Config.Database.DatabaseName)"
+
+    Write-Host "Database ready. DSN:"
+    Write-Host $dsn -ForegroundColor Green
+
     return $dsn
 }
 
 
 function New-StorageAccount {
     param($Config)
+
     Write-Host "=== Blob Storage ===" -ForegroundColor Cyan
 
-    az storage account create `
+    $null = az storage account create `
         --name               $Config.Storage.AccountName `
         --resource-group     $Config.ResourceGroup.Name `
         --location           $Config.ResourceGroup.Location `
         --sku                $Config.Storage.Sku
 
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to create Storage Account."
+    }
+
     foreach ($container in $Config.Storage.Containers) {
-        az storage container create `
+
+        $null = az storage container create `
             --name         $container `
-            --account-name $Config.Storage.AccountName
+            --account-name $Config.Storage.AccountName `
+            --auth-mode login
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to create container '$container'."
+        }
     }
 
     $key = az storage account keys list `
         --resource-group $Config.ResourceGroup.Name `
         --account-name   $Config.Storage.AccountName `
-        --query          '[0].value' -o tsv
+        --query "[0].value" `
+        -o tsv
 
-    Write-Host "Storage ready. Key captured." -ForegroundColor Green
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to obtain Storage Account key."
+    }
+
+    Write-Host "Storage ready."
+    Write-Host "Account : $($Config.Storage.AccountName)"
+    Write-Host "Key     : $key"
+
     return $key
 }
 
@@ -233,6 +299,7 @@ docker pull $imageTag
 
 docker run --gpus all \
     -e MANIFEST_DB_DSN="$DbDsn" \
+    -e STORAGE_ENDPOINT_URL="https://$storageAccount.blob.core.windows.net" \
     -e STORAGE_ACCESS_KEY="$storageAccount" \
     -e STORAGE_SECRET_KEY="$StorageKey" \
     -e WANDB_API_KEY="$wandbKey" \
@@ -269,11 +336,11 @@ function New-WorkerVM {
     converts CRLF to LF before base64-encoding, so the bytes that arrive on
     the Linux VM are always clean.
     #>
+
     param($Config, [string]$VmName, [string]$StartupScriptPath)
 
     Write-Host "Creating $VmName..." -ForegroundColor Yellow
 
-    # Create VM without --custom-data: CSE handles script execution below.
     az vm create `
         --resource-group $Config.ResourceGroup.Name `
         --name           $VmName `
@@ -283,31 +350,44 @@ function New-WorkerVM {
         --generate-ssh-keys `
         --assign-identity
 
-    # Grant registry pull access. Explicit --resource-group on az acr show
-    # prevents stale cached lookups resolving to a different resource group.
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to create VM."
+    }
+
     $principalId = az vm show `
         --resource-group $Config.ResourceGroup.Name `
         --name           $VmName `
-        --query          "identity.principalId" -o tsv
+        --query          "identity.principalId" `
+        -o tsv
 
     $acrId = az acr show `
         --name           $Config.Registry.Name `
         --resource-group $Config.ResourceGroup.Name `
-        --query          "id" -o tsv
+        --query          "id" `
+        -o tsv
 
     az role assignment create `
         --assignee $principalId `
-        --role     AcrPull `
-        --scope    $acrId
+        --role AcrPull `
+        --scope $acrId
 
-    # Normalise CRLF -> LF then base64-encode. Base64 output contains only
-    # alphanumerics + + / = so it is safe to embed directly in JSON.
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to assign AcrPull role."
+    }
+
     Write-Host "Running startup script via Custom Script Extension..." -ForegroundColor Yellow
+
     $raw          = [System.IO.File]::ReadAllText($StartupScriptPath, [System.Text.Encoding]::UTF8)
     $lf           = $raw -replace "`r`n", "`n"
     $bytes        = [System.Text.Encoding]::UTF8.GetBytes($lf)
     $base64Script = [Convert]::ToBase64String($bytes)
-    $settingsJson = @{script = $base64Script} | ConvertTo-Json -Compress
+
+    $settingsJson = @{
+        script = $base64Script
+    } | ConvertTo-Json -Compress
+
+    $settingsPath = Join-Path $env:TEMP "customscript-settings.json"
+    $settingsJson | Set-Content -Path $settingsPath -Encoding UTF8
 
     az vm extension set `
         --resource-group $Config.ResourceGroup.Name `
@@ -315,7 +395,11 @@ function New-WorkerVM {
         --name           customScript `
         --publisher      Microsoft.Azure.Extensions `
         --version        2.1 `
-        --settings       $settingsJson
+        --settings       "@$settingsPath"
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "Failed to install Custom Script Extension."
+    }
 
     Write-Host "$VmName ready -- startup script is running." -ForegroundColor Green
 }

@@ -45,6 +45,7 @@ docker pull $imageTag
 # No --gpus flag: plain CPU docker run.
 docker run \
     -e MANIFEST_DB_DSN="$DbDsn" \
+    -e STORAGE_ENDPOINT_URL="https://$storageAccount.blob.core.windows.net" \
     -e STORAGE_ACCESS_KEY="$storageAccount" \
     -e STORAGE_SECRET_KEY="$StorageKey" \
     -e WANDB_MODE="disabled" \

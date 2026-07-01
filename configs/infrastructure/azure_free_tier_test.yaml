@@ -7,7 +7,7 @@ postgres:
   dsn: "${MANIFEST_DB_DSN}"
 
 storage:
-  endpoint_url: null
+  endpoint_url: "${STORAGE_ENDPOINT_URL}"
   access_key: "${STORAGE_ACCESS_KEY}"
   secret_key: "${STORAGE_SECRET_KEY}"
   buckets:

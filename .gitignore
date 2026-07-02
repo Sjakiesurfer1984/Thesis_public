@@ -12,5 +12,3 @@ checkpoints/
 # password and storage account key into a plaintext bash script on disk.
 # Never commit them; they are regenerated fresh on every provision run.
 scripts/vm_startup*.sh
-
-codebase.txt

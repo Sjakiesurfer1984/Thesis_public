@@ -70,10 +70,72 @@ class Tier4Transformer(nn.Module):
         -------
         shape (N,). Predicted volatility per stock.
         """
-        # Add batch dimension: (N, 6) -> (1, N, 64) -> encoder -> (1, N, 64) -> (N,)
         h = self.input_proj(x).unsqueeze(0)
         h = self.encoder(h)
         return self.head(h.squeeze(0)).squeeze(-1)
+
+    def forward_with_attention(
+        self, x: torch.Tensor
+    ) -> tuple[torch.Tensor, list[torch.Tensor]]:
+        """Forward pass that also returns per-layer cross-stock attention weights.
+
+        Runs each TransformerEncoderLayer manually so that
+        MultiheadAttention can be called with need_weights=True and
+        average_attn_weights=False. The standard encoder.forward() discards
+        weights for efficiency.
+
+        Arguments
+        ---------
+        x: shape (N, in_dim).
+
+        Returns
+        -------
+        predictions: shape (N,).
+        layer_attn:  list of length num_layers. Each element is shape
+                     (num_heads, N, N). layer_attn[0] is layer 1,
+                     layer_attn[1] is layer 2. The (h, i, j) entry is
+                     the attention weight from stock j to stock i for
+                     head h in that layer.
+        """
+        # (N, in_dim) -> (1, N, d_model): batch dimension required by encoder.
+        h = self.input_proj(x).unsqueeze(0)  # (1, N, d_model)
+
+        layer_attn: list[torch.Tensor] = []
+
+        for layer in self.encoder.layers:
+            # Pre-norm variant check: standard PyTorch TransformerEncoderLayer
+            # uses post-norm by default (norm_first=False).
+            # Replicate TransformerEncoderLayer.forward() with need_weights=True.
+            if layer.norm_first:
+                # Pre-norm: apply norm before attention
+                h_norm = layer.norm1(h)
+                attn_out, weights = layer.self_attn(
+                    h_norm, h_norm, h_norm,
+                    need_weights=True,
+                    average_attn_weights=False,
+                )
+                h = h + layer.dropout1(attn_out)
+                h_norm = layer.norm2(h)
+                h = h + layer.dropout2(layer._ff_block(h_norm))
+            else:
+                # Post-norm (default): attention then norm
+                attn_out, weights = layer.self_attn(
+                    h, h, h,
+                    need_weights=True,
+                    average_attn_weights=False,
+                )
+                h = layer.norm1(h + layer.dropout1(attn_out))
+                h = layer.norm2(h + layer.dropout2(layer._ff_block(h)))
+
+            # weights: (1, num_heads, N, N) -> (num_heads, N, N)
+            layer_attn.append(weights.squeeze(0).detach())
+
+        predictions = self.head(h.squeeze(0)).squeeze(-1)
+        return predictions, layer_attn
+
+
+
+
 
 
 

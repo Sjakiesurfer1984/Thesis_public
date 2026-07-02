@@ -84,7 +84,43 @@ class Tier4TransformerTrainer:
         storage: StorageRepository,
         context: TrainContext,
     ) -> None:
-        pass  # Tier 4 has no instrumented capture
+        """Capture cross-stock attention weights for both encoder layers.
+
+        Runs forward_with_attention() on each validation day in eval mode,
+        collects per-layer per-head attention matrices, and writes them to
+        attention.npz alongside the base artifacts. Shape stored is
+        (num_val_days, num_layers, num_heads, N, N) so downstream analysis
+        can compare directly against Tier 3's latent graph attention.
+
+        This supports H3: examining what the flat Transformer attends to
+        vs what Tier 3's latent graph infers gives mechanistic evidence
+        for why one outperforms the other.
+        """
+        from src.common.training.artifact_persister import checkpoint_prefix
+        from src.common.training.artifact_writers import Tier4AttentionTensorWriter
+
+        model.eval()
+        layer_attn_per_day: list[list] = []
+        dates: list[str] = []
+
+        with torch.no_grad():
+            for day in data.val_days:
+                x, _ = data.day_tensor(day)
+                _, layer_attn = model.forward_with_attention(x)
+                # layer_attn: list of (num_heads, N, N) tensors, one per layer
+                layer_attn_per_day.append([a.cpu().numpy() for a in layer_attn])
+                dates.append(str(day.date()) if hasattr(day, 'date') else str(day)[:10])
+
+        prefix = checkpoint_prefix(job.tier, job.seed, job.checkpoint_idx)
+        Tier4AttentionTensorWriter(
+            layer_attn_weights=layer_attn_per_day,
+            dates=dates,
+            tickers=data.tickers,
+        ).write(prefix, storage)
+
+
+
+
 
 
 

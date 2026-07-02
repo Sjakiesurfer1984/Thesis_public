@@ -1,10 +1,6 @@
-# configs/experiments/walkforward_azure_test.yaml
-# Grid A -- AZURE FREE-TIER SMOKE TEST ONLY.
-# 1 seed per tier, period_days set deliberately large so the test window
-# (synthetic.yaml's 2020-01-02..2020-12-31, ~252 trading days) collapses
-# to a single checkpoint. 4 jobs total (1 per tier). This proves the
-# walk-forward mechanism runs on Azure infrastructure; it says nothing
-# about model quality at this scale.
+# Grid A -- AZURE PLUMBING TEST ONLY.
+# 1 seed per tier, 1 checkpoint. Proves the walk-forward mechanism
+# runs on Azure infrastructure. Says nothing about model quality.
 
 type: walkforward
 
@@ -22,4 +18,5 @@ val_start:   "2019-07-01"
 val_end:     "2019-12-31"
 test_start:  "2020-01-02"
 test_end:    "2020-12-31"
+
 

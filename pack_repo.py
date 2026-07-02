@@ -20,7 +20,7 @@ IGNORE_DIRS = {
     ".dependencygraph",
     "out",
 }
-ALLOWED_EXTENSIONS = {".py", ".md", ".json", ".yaml", ".yml", ".ini", ".ps1", ".bat", ".sh", ".txt"}
+ALLOWED_EXTENSIONS = {".py", ".sh", ".md", ".json", ".yaml", ".yml", ".ini", ".ps1", ".bat", ".sh", ".txt", ".ps"}
 
 with open("codebase.txt", "w", encoding="utf-8") as outfile:
     for root, dirs, files in os.walk("."):
@@ -44,5 +44,9 @@ with open("codebase.txt", "w", encoding="utf-8") as outfile:
                     outfile.write(f"[Error reading file: {e}]\n")
 
 print("Finished! Upload codebase.txt to the AI.")
+
+
+
+
 
 

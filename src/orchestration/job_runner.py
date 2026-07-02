@@ -149,10 +149,21 @@ class JobRunner:
 
         logger.info("[%s] claimed job %s", self._worker_id, job)
 
-        # Start the heartbeat thread BEFORE training begins. This thread sends
-        # a heartbeat to Postgres every N seconds while training runs. If the
-        # worker crashes (segfault, OOM), the thread dies with it, the heartbeat
-        # stops, and the reaper eventually requeues the job.
+        # Emit a human-readable startup line so the log stream shows
+        # exactly what is about to run without needing to query Postgres.
+        hp_summary = " ".join(
+            f"{k}={v}"
+            for k, v in sorted((job.hyperparams or {}).items())
+            if k in ("learning_rate", "dropout", "correlation_threshold")
+        )
+        logger.info(
+            "[STARTING] tier=%d seed=%d ckpt=%s type=%s %s",
+            job.tier, job.seed, job.checkpoint_idx, job.job_type, hp_summary,
+        )
+
+        import time
+        t_start = time.monotonic()
+
         stop_heartbeat = threading.Event()
         heartbeat_thread = threading.Thread(
             target=self._heartbeat_loop, args=(job, stop_heartbeat), daemon=True
@@ -160,27 +171,25 @@ class JobRunner:
         heartbeat_thread.start()
 
         try:
-            # This is where the actual model training happens. train_fn is a
-            # (job, storage) -> None callable that was created at startup via
-            # functools.partial. It runs the full training loop for one
-            # (tier, seed, checkpoint) combination, computes metrics, and saves
-            # both the metrics JSON and the model checkpoint to storage.
             handler.train_fn(job, handler.storage)
         except Exception as exc:  # noqa: BLE001
-            # Training failed. Log the full traceback, mark the job as failed
-            # in the manifest (with the exception message), and continue to
-            # the next job. The failed job stays in the manifest for debugging.
+            elapsed = time.monotonic() - t_start
             logger.exception("[%s] job %s failed", self._worker_id, job)
+            logger.info(
+                "[FAILED]  tier=%d seed=%d ckpt=%s elapsed=%.0fs",
+                job.tier, job.seed, job.checkpoint_idx, elapsed,
+            )
             self._manifest.mark_failed(job.id, str(exc))
         else:
-            # Training succeeded. Mark the job as done in the manifest.
+            elapsed = time.monotonic() - t_start
             self._manifest.mark_complete(job.id)
-            logger.info("[%s] completed job %s", self._worker_id, job)
+            counts = self._manifest.status_counts()
+            logger.info(
+                "[DONE]    tier=%d seed=%d ckpt=%s elapsed=%.0fs | manifest: %s",
+                job.tier, job.seed, job.checkpoint_idx, elapsed,
+                " ".join(f"{s}={n}" for s, n in sorted(counts.items())),
+            )
         finally:
-            # Stop the heartbeat thread regardless of success or failure.
-            # set() signals the Event, which causes wait() in the heartbeat
-            # loop to return True, breaking the loop. join() waits for the
-            # thread to actually finish before claiming the next job.
             stop_heartbeat.set()
             heartbeat_thread.join()
 
@@ -195,6 +204,10 @@ class JobRunner:
         """
         while not stop_event.wait(self._heartbeat_interval):
             self._manifest.heartbeat(job.id, self._worker_id)
+
+
+
+
 
 
 

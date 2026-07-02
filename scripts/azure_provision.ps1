@@ -163,9 +163,28 @@ function Publish-DockerImage {
 
     $fullTag = "$($Config.Registry.Name).azurecr.io/$($Config.Image.Tag)"
 
+    # Bake the current git hash into the image so artifact metadata.json
+    # can record the exact code version even inside the container where
+    # .git does not exist.
+    # Bake the current git hash into the image so artifact metadata.json
+    # can record the exact code version even inside the container where
+    # .git does not exist. Use & to invoke git as an external command.
+    try {
+        $gitHash = (& git rev-parse HEAD 2>$null).Trim()
+    } catch {
+        $gitHash = ""
+    }
+    if ([string]::IsNullOrWhiteSpace($gitHash)) {
+        $gitHash = "unknown"
+        Write-Host "  git hash: not available (not a git repo or git not in PATH)" -ForegroundColor Gray
+    } else {
+        Write-Host "  git hash: $gitHash" -ForegroundColor Gray
+    }
+
     docker build --progress=plain `
         -t $fullTag `
-        -f $Config.Image.Dockerfile .
+        -f $Config.Image.Dockerfile `
+        --build-arg GIT_HASH=$gitHash .
 
     if ($LASTEXITCODE -ne 0) {
         throw "Docker build failed."
@@ -177,7 +196,7 @@ function Publish-DockerImage {
         throw "Docker push failed."
     }
 
-    Write-Host "Docker image published." -ForegroundColor Green
+    Write-Host "Docker image published (git=$gitHash)." -ForegroundColor Green
 }
 
 
@@ -186,7 +205,11 @@ function New-DatabaseServer {
 
     Write-Host "=== PostgreSQL ===" -ForegroundColor Cyan
 
-    # Create the PostgreSQL server.
+    # Create the PostgreSQL server. Passing --database-name here tells
+    # flexible-server create to name the default database it always creates.
+    # This avoids a separate az postgres flexible-server db create call,
+    # which has had inconsistent flag names across CLI versions and is
+    # redundant since the server create already creates one database.
     $null = az postgres flexible-server create `
         --resource-group $Config.ResourceGroup.Name `
         --name           $Config.Database.ServerName `
@@ -196,20 +219,11 @@ function New-DatabaseServer {
         --sku-name       $Config.Database.Sku `
         --tier           $Config.Database.Tier `
         --storage-size   $Config.Database.StorageGb `
+        --database-name  $Config.Database.DatabaseName `
         --public-access  0.0.0.0
 
     if ($LASTEXITCODE -ne 0) {
         throw "Failed to create PostgreSQL Flexible Server."
-    }
-
-    # Create the manifest database.
-    $null = az postgres flexible-server db create `
-        --resource-group $Config.ResourceGroup.Name `
-        --server-name    $Config.Database.ServerName `
-        --database-name  $Config.Database.DatabaseName
-
-    if ($LASTEXITCODE -ne 0) {
-        throw "Failed to create PostgreSQL database."
     }
 
     # Construct the DSN used by the Python application.
@@ -281,7 +295,13 @@ function New-StartupScript {
 #!/bin/bash
 set -e
 
-curl -fsSL https://get.docker.com | sh
+# Install Docker from Ubuntu's own apt repo, not get.docker.com.
+# get.docker.com has intermittent GPG signature failures on Azure Ubuntu
+# images during first boot; docker.io from Ubuntu's own repo has no such
+# problem, no external key servers involved.
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
+systemctl enable --now docker
 usermod -aG docker azureuser
 
 distribution=\$(. /etc/os-release;echo \$ID\$VERSION_ID)
@@ -297,7 +317,7 @@ az login --identity
 az acr login --name $registryName
 docker pull $imageTag
 
-docker run --gpus all \
+docker run --rm --gpus all \
     -e MANIFEST_DB_DSN="$DbDsn" \
     -e STORAGE_ENDPOINT_URL="https://$storageAccount.blob.core.windows.net" \
     -e STORAGE_ACCESS_KEY="$storageAccount" \
@@ -375,7 +395,13 @@ function New-WorkerVM {
         throw "Failed to assign AcrPull role."
     }
 
-    Write-Host "Running startup script via Custom Script Extension..." -ForegroundColor Yellow
+    Write-Host "Installing Custom Script Extension on $VmName..." -ForegroundColor Yellow
+    Write-Host "  This uploads the startup script to Azure and waits for it to begin executing." -ForegroundColor Gray
+    Write-Host "  The extension itself takes 1-3 minutes to install." -ForegroundColor Gray
+    Write-Host "  After that, the startup script installs Docker, pulls the image, and starts" -ForegroundColor Gray
+    Write-Host "  the experiment - another 5-10 minutes before logs appear." -ForegroundColor Gray
+    Write-Host "  The wait below is normal. Log streaming begins automatically when the" -ForegroundColor Gray
+    Write-Host "  container starts." -ForegroundColor Gray
 
     $raw          = [System.IO.File]::ReadAllText($StartupScriptPath, [System.Text.Encoding]::UTF8)
     $lf           = $raw -replace "`r`n", "`n"
@@ -401,7 +427,7 @@ function New-WorkerVM {
         throw "Failed to install Custom Script Extension."
     }
 
-    Write-Host "$VmName ready -- startup script is running." -ForegroundColor Green
+    Write-Host "$VmName ready -- startup script is running on the VM." -ForegroundColor Green
 }
 
 
@@ -474,3 +500,7 @@ function Invoke-Provision {
 if ($MyInvocation.InvocationName -ne '.') {
     Invoke-Provision
 }
+
+
+
+

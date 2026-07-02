@@ -175,6 +175,11 @@ def run_training(
     # reached or early stopping is triggered.
     stopper = EarlyStopping(int(hp["early_stopping_patience"]))
 
+    # Accumulate per-epoch metrics for the training curve artifact.
+    # This answers "did the model converge cleanly?" without loading
+    # any tensors -- reviewers can read training_curve.json in a text editor.
+    training_curve: list[dict] = []
+
     epoch = 0
 
     for epoch in range(int(hp["max_epochs"])):
@@ -190,6 +195,12 @@ def run_training(
             data,
         )
 
+        training_curve.append({
+            "epoch": epoch,
+            "train_mae": round(float(train_mae), 6),
+            "val_mae": round(float(val_mae), 6),
+        })
+
         logger.info(
             "[tier%d] epoch %d, train MAE %.5f, val MAE %.5f",
             job.tier,
@@ -204,7 +215,7 @@ def run_training(
             val_mae,
         )
 
-        if stopper.step(val_mae, model):
+        if stopper.step(epoch, val_mae, model):
             logger.info(
                 "[tier%d] early stopping at epoch %d",
                 job.tier,
@@ -264,22 +275,29 @@ def run_training(
         stopper.best_val_mae,
     )
 
-    # ================================================================
-    # 10. Persist experiment artifacts
-    # ================================================================
-    #
-    # Save:
-    #
-    #   • metrics JSON
-    #   • model checkpoint
-    #   • prediction archive
-    ArtifactPersister(storage).save(
-        job,
-        metrics,
-        model,
-        preds,
-        targets,
-        data,
+    # Persist experiment artifacts:
+    #   tier{N}/seed{S}/checkpoint{C}/metadata.json
+    #   tier{N}/seed{S}/checkpoint{C}/training_curve.json
+    #   tier{N}/seed{S}/checkpoint{C}/metrics.json
+    #   tier{N}/seed{S}/checkpoint{C}/model.pt
+    #   tier{N}/seed{S}/checkpoint{C}/training_checkpoint.pt (optimiser state,
+    #     RNG state, hyperparams, schema-versioned research artifact)
+    #   tier{N}/seed{S}/checkpoint{C}/predictions.npz
+    # Tier-specific tensors (attention.npz, memory.npz, graph.npz) are
+    # written by the TierTrainer.post_hook via InstrumentedWriter.
+    ArtifactPersister().save(
+        job=job,
+        metrics=metrics,
+        model=model,
+        preds=preds,
+        targets=targets,
+        data=data,
+        training_curve=training_curve,
+        stopper=stopper,
+        hp=hp,
+        optimizer=optimizer,
+        epochs_completed=epoch + 1,
+        storage=storage,
     )
 
     logger.info(
@@ -340,5 +358,9 @@ def build_train_fn(
         context=context,
         trainer=trainer,
     )
+
+
+
+
 
 

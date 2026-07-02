@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import datetime
 import logging
 import sys
 
@@ -28,10 +29,26 @@ from src.common.config.data_source import load_data_source_config
 from src.common.config.experiment import compute_num_checkpoints, load_experiment_config
 from src.common.config.infrastructure import load_infrastructure_config
 from src.common.config.model import load_model_config
+from src.common.logging.blob_log_handler import BlobStorageLogHandler
+from src.common.training.storage_repository import build_storage_repository_from_infra
 from src.orchestration.experiment_runner import ExperimentRunner
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger(__name__)
+
+# Silence the Azure SDK's HTTP logging. The BlobStorageLogHandler uploads to
+# Blob Storage, and the Azure SDK logs every request and response (URL,
+# headers, status) at INFO on the root logger. Without this, each 30-second
+# log flush injects its own PUT request log into the very log it is writing,
+# drowning the experiment output in HTTP noise. WARNING level keeps genuine
+# errors visible while dropping the per-request chatter.
+for _noisy in (
+    "azure",
+    "azure.core.pipeline.policies.http_logging_policy",
+    "azure.storage",
+    "urllib3",
+):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 
 def main() -> None:
@@ -62,6 +79,29 @@ def main() -> None:
     args = parser.parse_args()
 
     infra = load_infrastructure_config(args.infra)
+
+    # Install the Blob Storage log handler so every INFO+ record is uploaded
+    # to the storage account during the run. The blob is overwritten every 30
+    # seconds with the full accumulated log, so you can inspect it at any time
+    # from the Azure Portal or via az storage blob download without SSH.
+    # Uses tier 1's bucket with a _logs/ prefix so no new container is needed.
+    run_ts  = datetime.datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    log_key = f"_logs/experiment_{run_ts}.log"
+    try:
+        log_storage = build_storage_repository_from_infra(infra, tier=1)
+        blob_handler = BlobStorageLogHandler(
+            storage=log_storage,
+            key=log_key,
+            flush_interval=30,
+        )
+        blob_handler.setFormatter(
+            logging.Formatter("%(asctime)s %(levelname)s %(message)s")
+        )
+        logging.getLogger().addHandler(blob_handler)
+        logger.info("blob log handler installed: bucket=tier1 key=%s", log_key)
+    except Exception as exc:
+        logger.warning("blob log handler not installed (%s) - continuing without it", exc)
+        blob_handler = None
 
     model_configs = {}
     for path in args.models:
@@ -107,10 +147,18 @@ def main() -> None:
         walkforward_experiment=wf_experiment,
         data_source=data_source,
     )
-    sys.exit(runner.run())
+    exit_code = runner.run()
+    if blob_handler is not None:
+        logger.info("experiment finished - final log flush to %s", log_key)
+        blob_handler.close()
+    sys.exit(exit_code)
 
 
 if __name__ == "__main__":
     main()
+
+
+
+
 
 

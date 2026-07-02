@@ -139,15 +139,23 @@ class InstrumentedWriter:
             self._seed, self._checkpoint_idx, len(self._all_dates),
         )
 
+    def _checkpoint_prefix(self) -> str:
+        """Return the canonical storage prefix for this checkpoint's artifacts."""
+        from src.common.training.artifact_persister import checkpoint_prefix
+        return checkpoint_prefix(3, self._seed, self._checkpoint_idx)
+
     def _write_batch(self) -> None:
         """Commit buffered days to Postgres: meta rows, sparse edges, scalar stats."""
         if not self._buffer:
             return
 
+        # The dense_key stored in Postgres points to the attention.npz file
+        # that _write_dense_archive will produce, so analysis queries can
+        # join directly from the sparse edge rows to the full tensor archive.
+        dense_key = f"{self._checkpoint_prefix()}/attention.npz"
+
         with self._conn, self._conn.cursor() as cur:
             for capture in self._buffer:
-                dense_key = self._dense_key()
-
                 # Insert meta row
                 cur.execute(
                     """INSERT INTO attention_graph_meta
@@ -261,9 +269,21 @@ class InstrumentedWriter:
         return stats
 
     def _extract_top_k(self, meta_id: int, attn_weights: np.ndarray) -> list[tuple]:
-        """Extract top-K strongest attention targets per source per head."""
+        """Extract top-K strongest attention targets per source per head.
+
+        np.argpartition requires kth to be a valid index into the axis,
+        i.e. strictly less than n. When top_k >= n (small universes like
+        the 10-ticker synthetic smoke test), clamp to n - 1 so the call
+        never goes out of bounds. This bug silently killed Tier 3 capture
+        on the synthetic universe because capture failure is non-fatal.
+        """
         num_heads, n, _ = attn_weights.shape
-        k = min(self._top_k, n)
+
+        # kth index must be < n. For n=1 there is nothing to rank; skip.
+        if n < 2:
+            return []
+        k = min(self._top_k, n - 1)
+
         rows = []
         for h in range(num_heads):
             hw = attn_weights[h]
@@ -280,33 +300,46 @@ class InstrumentedWriter:
         return rows
 
     def _write_dense_archive(self) -> None:
-        """Write all accumulated tensors as a single compressed .npz."""
+        """Write per-day tensors as two focused .npz files under the checkpoint prefix.
+
+        attention.npz: attention weights, logits and output (Tier 3 only).
+        memory.npz: GRU memory states and gate activations (Tiers 2 and 3).
+
+        Both files land at tier{N}/seed{S}/checkpoint{C}/ alongside the
+        five base artifacts written by ArtifactPersister, so the entire
+        checkpoint is self-contained in one directory.
+        """
         if not self._all_dates:
             return
 
-        buf = io.BytesIO()
-        np.savez_compressed(
-            buf,
-            attention_weights=np.stack(self._all_attn_weights).astype(np.float16),
-            attention_logits=np.stack(self._all_attn_logits).astype(np.float16),
-            attention_output=np.stack(self._all_attn_output).astype(np.float16),
-            memory_before=np.stack(self._all_memory_before).astype(np.float16),
-            memory_after=np.stack(self._all_memory_after).astype(np.float16),
-            update_gate=np.stack(self._all_update_gate).astype(np.float16),
-            reset_gate=np.stack(self._all_reset_gate).astype(np.float16),
-            input_features=np.stack(self._all_features).astype(np.float32),
-            predictions=np.stack(self._all_predictions).astype(np.float32),
-            targets=np.stack(self._all_targets).astype(np.float32),
-            residuals=(np.stack(self._all_predictions) - np.stack(self._all_targets)).astype(np.float32),
-            dates=np.array(self._all_dates, dtype="U10"),
-            tickers=np.array(self._tickers, dtype="U10"),
-            seed=np.array([self._seed]),
-            checkpoint_idx=np.array([self._checkpoint_idx]),
+        from src.common.training.artifact_persister import checkpoint_prefix
+        from src.common.training.artifact_writers import (
+            AttentionTensorWriter,
+            MemoryTensorWriter,
         )
-        self._storage.save(self._dense_key(), buf.getvalue())
 
-    def _dense_key(self) -> str:
-        return f"attention_graphs/tier3/seed{self._seed}/checkpoint{self._checkpoint_idx}/dense.npz"
+        prefix = checkpoint_prefix(3, self._seed, self._checkpoint_idx)
+
+        AttentionTensorWriter(
+            attn_weights=self._all_attn_weights,
+            attn_logits=self._all_attn_logits,
+            attn_output=self._all_attn_output,
+            dates=self._all_dates,
+            tickers=self._tickers,
+        ).write(prefix, self._storage)
+
+        MemoryTensorWriter(
+            memory_before=self._all_memory_before,
+            memory_after=self._all_memory_after,
+            update_gate=self._all_update_gate,
+            reset_gate=self._all_reset_gate,
+            dates=self._all_dates,
+            tickers=self._tickers,
+        ).write(prefix, self._storage)
+
+
+
+
 
 
 

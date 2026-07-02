@@ -36,3 +36,7 @@ done
 
 echo ""
 echo "project skeleton ready"
+
+
+
+

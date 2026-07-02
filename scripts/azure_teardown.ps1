@@ -27,3 +27,7 @@ Write-Host "To restart later:" -ForegroundColor Yellow
 Write-Host "  az vm start --resource-group $RESOURCE_GROUP --name thesis-worker-1" -ForegroundColor Yellow
 Write-Host "To delete everything permanently:" -ForegroundColor Yellow
 Write-Host "  az group delete --name $RESOURCE_GROUP --yes" -ForegroundColor Red
+
+
+
+

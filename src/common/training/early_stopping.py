@@ -6,12 +6,13 @@ Single responsibility:
 
 The class keeps track of:
     - The best validation MAE observed so far.
+    - The epoch index at which that best score was achieved.
     - A copy of the model weights that achieved that score.
     - How many consecutive epochs have failed to improve.
 
-The training orchestrator calls `step()` after every epoch. When the
+The training orchestrator calls step() after every epoch. When the
 number of consecutive non-improving epochs reaches the configured
-patience, `step()` returns True, indicating that training should stop.
+patience, step() returns True, indicating that training should stop.
 """
 
 from __future__ import annotations
@@ -25,108 +26,52 @@ class EarlyStopping:
     """Tracks validation performance and implements early stopping."""
 
     def __init__(self, patience: int) -> None:
-        """
-        Initialise the early stopping tracker.
-
-        Parameters
-        ----------
-        patience
-            Number of consecutive epochs without improvement that are
-            allowed before training is terminated.
-        """
-
-        # Maximum number of epochs allowed without improvement.
         self._patience = patience
-
-        # Best validation MAE observed so far.
-        # Initialised to positive infinity so that the first epoch
-        # always becomes the current best.
         self._best_val_mae = math.inf
-
-        # Stores a snapshot of the model parameters that achieved
-        # the lowest validation MAE.
-        #
-        # This will contain a copy of model.state_dict().
+        self._best_epoch: int = 0
         self._best_state: dict | None = None
-
-        # Counter tracking consecutive epochs without improvement.
         self._no_improve = 0
 
-    def step(self, val_mae: float, model: nn.Module) -> bool:
-        """
-        Update the early stopping state after one training epoch.
+    def step(self, epoch: int, val_mae: float, model: nn.Module) -> bool:
+        """Update state after one training epoch.
 
         Parameters
         ----------
+        epoch
+            Zero-based epoch index. Stored alongside the best weights so
+            the training curve writer can mark which epoch was the best.
         val_mae
-            Validation Mean Absolute Error for the current epoch.
-
+            Validation MAE for this epoch.
         model
-            Current PyTorch model whose parameters should be saved if
-            validation performance improves.
+            Current model. Its state_dict is copied whenever val_mae improves.
 
         Returns
         -------
         bool
-            True if training should stop.
-            False if training should continue.
+            True if training should stop, False if it should continue.
         """
-
-        # Has validation performance improved?
-        #
-        # Lower MAE is better.
         if val_mae < self._best_val_mae:
-            # Store the new best validation score.
             self._best_val_mae = val_mae
-
-            # Create a deep copy of every tensor in the model.
-            #
-            # clone() is important because model.state_dict()
-            # contains references to tensors that continue changing
-            # during training.
+            self._best_epoch = epoch
             self._best_state = {k: v.clone() for k, v in model.state_dict().items()}
-
-            # Reset the patience counter because improvement occurred.
             self._no_improve = 0
-
         else:
-            # No improvement this epoch.
             self._no_improve += 1
 
-        # Stop training once patience has been exhausted.
         return self._no_improve >= self._patience
 
     def restore_best(self, model: nn.Module) -> None:
-        """
-        Restore the model parameters that achieved the best
-        validation MAE during training.
-
-        This is typically called after training has stopped so that
-        evaluation uses the best-performing model rather than the
-        weights from the final epoch.
-        """
-
+        """Load the model weights that achieved the best validation MAE."""
         if self._best_state is not None:
             model.load_state_dict(self._best_state)
 
-    # @property turns a method into something that looks like a normal attribute.
-    # The method can be accessed like a general attribute, without the ().
     @property
     def best_val_mae(self) -> float:
-        """
-        Return the best validation MAE observed during training.
-
-        Exposed as a read-only property so callers can simply write
-
-            early_stopping.best_val_mae
-
-        instead of
-
-            early_stopping.best_val_mae()
-
-        Because no setter is defined, external code cannot modify the
-        value directly.
-        """
         return self._best_val_mae
+
+    @property
+    def best_epoch(self) -> int:
+        """Zero-based epoch index that achieved the best validation MAE."""
+        return self._best_epoch
 
 

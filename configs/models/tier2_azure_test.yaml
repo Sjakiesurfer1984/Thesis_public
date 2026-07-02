@@ -1,0 +1,15 @@
+correlation_threshold: 0.3
+dropout: 0.2
+early_stopping_patience: 2
+graph_recompute_every_days: 20
+hidden_dim: 64
+in_dim: 6
+learning_rate: 0.0005
+max_epochs: 3
+num_heads: 4
+rolling_window_days: 60
+tier: 2
+
+# Azure plumbing test only: max_epochs=3 so each job finishes in seconds.
+
+

@@ -227,11 +227,6 @@ exec docker logs -f "$CID" 2>&1
     Write-Host "  az group delete --name $($Config.ResourceGroup.Name) --yes" -ForegroundColor Red
 }
 
-    Write-Host ""
-    Write-Host "=== Log stream ended ===" -ForegroundColor Cyan
-    Write-Host "When done, delete everything:" -ForegroundColor Red
-    Write-Host "  az group delete --name $($Config.ResourceGroup.Name) --yes" -ForegroundColor Red
-}
 
 
 function Invoke-FreeTierTestProvision {

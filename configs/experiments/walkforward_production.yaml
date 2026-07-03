@@ -7,7 +7,7 @@
 # (see the note in the README under "checkpoint count"). Data source comes
 # from the --data-source flag, not this file.
 #
-# For local plumbing tests, use walkforward_local_synthetic.yaml or
+# For local plumbing tests, use walkforward_local.yaml or
 # walkforward_local_yfinance.yaml instead -- same mechanism, smaller scale.
 
 type: walkforward

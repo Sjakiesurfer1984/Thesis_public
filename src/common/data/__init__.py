@@ -2,16 +2,15 @@
 
 load_universe is the single entry point the training pipeline calls. It is a
 Factory: it dispatches on the data source config type and returns a uniform
-dict[ticker -> OHLCV DataFrame] regardless of where the data came from.
-Downstream code (feature engineering, graph construction, training) never
-knows or cares whether the source was synthetic or real market data. Adding a
-new source (e.g. a WRDS CSV loader) means adding one branch here and one
-loader function; nothing downstream changes.
+dict[ticker -> OHLCV DataFrame]. Downstream code (feature engineering, graph
+construction, training) never knows or cares where the data came from. Adding
+a new source (e.g. a WRDS CSV loader for the full survivor universe) means
+adding one branch here and one loader function; nothing downstream changes.
 
 Every returned DataFrame has:
   - columns: open, high, low, close, volume
-  - a real DatetimeIndex (business days), so the date-bounded walk-forward
-    split in DataModule works identically for every source.
+  - a real DatetimeIndex, so the date-bounded walk-forward split in
+    DataModule works identically for every source.
 """
 from __future__ import annotations
 
@@ -19,35 +18,24 @@ import pandas as pd
 
 from src.common.config.data_source import (
     DataSourceConfig,
-    SyntheticDataConfig,
     YahooFinanceDataConfig,
 )
-from src.common.data.synthetic import generate_synthetic_universe
 
 __all__ = ["load_universe"]
 
 # Module-level cache for yfinance downloads, keyed on (tickers, start, end).
 # Every job in one container process shares the same download instead of
-# each of the 9 smoke-test jobs hitting Yahoo's API again. Populated on the
-# first job, reused by the rest. Synthetic data is not cached: it is
-# seed-dependent and cheap to regenerate.
+# each of the smoke-test jobs hitting Yahoo's API again. Populated on the
+# first job, reused by the rest.
 _yfinance_cache: dict[tuple, dict[str, pd.DataFrame]] = {}
 
 
 def load_universe(config: DataSourceConfig, seed: int) -> dict[str, pd.DataFrame]:
     """Return {ticker: OHLCV DataFrame} for the given data source config.
 
-    seed is used only by the synthetic source (to make the random-walk
-    universe reproducible per job). Real sources ignore it.
+    seed is accepted for interface stability across sources but is not used
+    by the yfinance source (real data is deterministic).
     """
-    if isinstance(config, SyntheticDataConfig):
-        return generate_synthetic_universe(
-            num_tickers=config.num_tickers,
-            num_days=config.num_days,
-            seed=seed,
-            start_date=config.start_date,
-        )
-
     if isinstance(config, YahooFinanceDataConfig):
         import logging
         cache_key = (tuple(config.tickers), config.start_date, config.end_date)
@@ -72,7 +60,7 @@ def _load_yahoofinance_universe(
 ) -> dict[str, pd.DataFrame]:
     """Download OHLCV per ticker over [start_date, end_date] via yfinance.
 
-    Returns the same shape as the synthetic source: {ticker: DataFrame with
+    Returns {ticker: DataFrame with
     columns open, high, low, close, volume}, date-indexed. Tickers that come
     back empty (delisted, wrong symbol, no coverage in the window) are
     skipped with a warning rather than aborting the whole run, so a single

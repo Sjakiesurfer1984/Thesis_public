@@ -63,11 +63,11 @@ environments:
   local:
     target: "local"
     compose_file: "docker/docker-compose.local.yml"
-    model_suffix: ""
+    model_suffix: "_production"
     experiment_suffix: "_local"
-    walkforward_config: "configs/experiments/walkforward_local_synthetic.yaml"
+    walkforward_config: "configs/experiments/walkforward_local.yaml"
     infra_config: "configs/infrastructure/local.yaml"
-    data_source: "configs/data_sources/synthetic.yaml"
+    data_source: "configs/data_sources/yahoofinance_local.yaml"
     expected_checkpoints: 1
 
   # ---------------------------------------------------------------------------
@@ -107,8 +107,8 @@ environments:
   # ---------------------------------------------------------------------------
   azure_production:
     target: "azure"
-    model_suffix: ""
-    experiment_suffix: ""
+    model_suffix: "_production"
+    experiment_suffix: "_production"
     infra_config: "configs/infrastructure/production.yaml"
     data_source: "configs/data_sources/sp500_full.yaml"
     expected_checkpoints: 13

@@ -41,7 +41,7 @@ import torch
 from src.common.config.data_source import DataSourceConfig
 from src.common.config.experiment import WalkForwardConfig
 from src.common.data import load_universe
-from src.common.data.synthetic import compute_features_and_target, FEATURE_NAMES
+from src.common.data.features import compute_features_and_target, FEATURE_NAMES
 
 # Thesis Section 3.7.2: any correlation window must end at least one full
 # target-window length (5 trading days) before the start of the target

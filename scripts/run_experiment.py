@@ -7,12 +7,12 @@ between stages. Maximum parallelism across tiers.
 Usage:
     python scripts/run_experiment.py \
         --infra configs/infrastructure/local.yaml \
-        --models configs/models/tier1.yaml configs/models/tier2.yaml \
-                 configs/models/tier3.yaml configs/models/tier4.yaml \
-        --hyperparameter configs/experiments/hyperparameter.yaml \
-        --threshold configs/experiments/threshold.yaml \
-        --walkforward configs/experiments/walkforward.yaml \
-        --data-source configs/data_sources/synthetic.yaml \
+        --models configs/models/tier1_production.yaml configs/models/tier2_production.yaml \
+                 configs/models/tier3_production.yaml configs/models/tier4_production.yaml \
+        --hyperparameter configs/experiments/hyperparameter_production.yaml \
+        --threshold configs/experiments/threshold_production.yaml \
+        --walkforward configs/experiments/walkforward_production.yaml \
+        --data-source configs/data_sources/yahoofinance_local.yaml \
         --expected-checkpoints 13
 """
 

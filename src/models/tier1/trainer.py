@@ -33,7 +33,7 @@ import torch.nn.functional as F
 from torch.optim import Adam, Optimizer
 
 from src.common.config.context import TrainContext
-from src.common.data.synthetic import FEATURE_NAMES
+from src.common.data.features import FEATURE_NAMES
 from src.common.graph_strategies.static_correlation import StaticCorrelationStrategy
 from src.common.training.manifest import JobRecord
 from src.common.training.storage_repository import StorageRepository

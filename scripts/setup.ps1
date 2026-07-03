@@ -23,12 +23,29 @@
 # =============================================================================
 
 param(
-    [string]$RepoUrl      = "https://github.com/Sjakiesurfer1984/Thesis.git",
+    [string]$RepoUrl      = "",
     [string]$Subscription = ""
 )
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
+
+# Read the GitHub URL from deployment.yaml unless one was passed explicitly.
+# This keeps the repo location in config, not hardcoded in the script.
+if ($RepoUrl -eq "") {
+    $deploymentPath = Join-Path $repoRoot "configs\deployment.yaml"
+    if (Test-Path $deploymentPath) {
+        foreach ($line in Get-Content $deploymentPath) {
+            if ($line -match '^\s*repo_url:\s*"?([^"]+)"?\s*$') {
+                $RepoUrl = $Matches[1].Trim()
+                break
+            }
+        }
+    }
+    if ($RepoUrl -eq "") {
+        $RepoUrl = "https://github.com/Sjakiesurfer1984/Thesis.git"
+    }
+}
 
 Write-Host ""
 Write-Host "=== Bootstrap: $repoRoot ===" -ForegroundColor Cyan
@@ -199,5 +216,5 @@ Write-Host "=== Setup complete ===" -ForegroundColor Green
 Write-Host ""
 Write-Host "Next:" -ForegroundColor Cyan
 Write-Host "  1. Check .env.azure has a real password (and a suffix if needed)" -ForegroundColor White
-Write-Host "  2. .\scripts\azure_provision_free_tier_test.ps1" -ForegroundColor White
+Write-Host "  2. .\scripts\deploy.ps1 -Environment azure_smoke" -ForegroundColor White
 Write-Host ""

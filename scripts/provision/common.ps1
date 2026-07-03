@@ -2,7 +2,7 @@
 # scripts/provision/common.ps1
 #
 # Shared plumbing for all provisioning: secrets, validation, preflight.
-# Loaded by scripts/azure_provision.ps1. Never run this file directly.
+# Loaded by scripts/deploy.ps1. Never run this file directly.
 # All functions reference $ProvisionRepoRoot, which the loader computes
 # from its own location, so nothing here depends on the caller's CWD.
 # =============================================================================

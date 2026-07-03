@@ -1,0 +1,125 @@
+# =============================================================================
+# deployment.yaml
+#
+# Single source of truth for all deployment. Every PowerShell script reads
+# from here. Nothing about tiers, resource names, credentials location,
+# or environment selection is hardcoded in the scripts.
+#
+# Pick an environment with one flag:
+#   .\scripts\deploy.ps1 -Environment local
+#   .\scripts\deploy.ps1 -Environment azure_smoke
+#   .\scripts\deploy.ps1 -Environment azure_production
+#
+# Add a Tier 5: add "5" to the tiers list below and drop the matching
+# model YAMLs in configs/models/ (tier5.yaml, tier5_azure_test.yaml,
+# tier5_local.yaml). Nothing else changes.
+# =============================================================================
+
+# Where the code lives. setup.ps1 attaches this remote and pulls from it.
+github:
+  repo_url: "https://github.com/Sjakiesurfer1984/Thesis.git"
+  branch: "main"
+
+# The tiers that exist. Container names and model config paths are derived
+# from this list, so this is the only place tier count is declared.
+tiers: [1, 2, 3, 4]
+
+# Credentials that are NOT secret live here. The secret (DB password) and
+# the optional resource suffix live in .env.azure, never in git.
+admin:
+  db_user: "pgadmin"
+  vm_user: "azureuser"
+
+# Shared image settings. The Dockerfile path is relative to the repo root,
+# which every script resolves from its own location.
+image:
+  dockerfile: "docker/Dockerfile"
+  tag: "thesis-pipeline:latest"
+
+# =============================================================================
+# Environments. Each one is fully self-describing. The scripts read the
+# selected block and derive everything else.
+#
+#   config_suffix   picks which config variant each YAML uses. Empty means
+#                   the plain file (tier2.yaml); "_azure_test" means the
+#                   test variant (tier2_azure_test.yaml); "_local" the local
+#                   variant. Model, hyperparameter, threshold, and
+#                   walkforward paths are all built from this suffix.
+#   target          local | azure. Decides whether Azure resources are
+#                   provisioned at all.
+# =============================================================================
+environments:
+
+  # ---------------------------------------------------------------------------
+  # LOCAL SMOKE TEST. Docker Compose on your own machine. No Azure, no cost.
+  # Postgres and MinIO run as local containers. Fastest feedback loop.
+  #
+  # The local run goes through docker-compose.local.yml, which carries its
+  # own experiment command. The config paths below are still declared for
+  # completeness and for any tooling that derives from this block. Local
+  # uses the plain tier model configs (no _local model variants exist) and
+  # the _local experiment variants.
+  # ---------------------------------------------------------------------------
+  local:
+    target: "local"
+    compose_file: "docker/docker-compose.local.yml"
+    model_suffix: ""
+    experiment_suffix: "_local"
+    walkforward_config: "configs/experiments/walkforward_local_synthetic.yaml"
+    infra_config: "configs/infrastructure/local.yaml"
+    data_source: "configs/data_sources/synthetic.yaml"
+    expected_checkpoints: 1
+
+  # ---------------------------------------------------------------------------
+  # AZURE SMOKE TEST. Real Azure, minimal cost. One B1s CPU VM, 9 jobs,
+  # 3 epochs each, synthetic data. Proves the whole cloud path end to end.
+  # ---------------------------------------------------------------------------
+  azure_smoke:
+    target: "azure"
+    model_suffix: "_azure_test"
+    experiment_suffix: "_azure_test"
+    infra_config: "configs/infrastructure/azure_free_tier_test.yaml"
+    data_source: "configs/data_sources/synthetic.yaml"
+    expected_checkpoints: 1
+    resource_group: "thesis-free-tier-test-rg"
+    location: "australiaeast"
+    registry_name: "thesisfreetiertest"
+    storage_account: "thesisfreetiertest"
+    db_server: "thesis-test-db1"
+    container_prefix: "thesis-tier"
+    container_suffix: "-test"
+    vm:
+      count: 1
+      size: "Standard_B1s"
+      image: "Ubuntu2204"
+      gpu: false
+    wandb_mode: "disabled"
+
+  # ---------------------------------------------------------------------------
+  # AZURE PRODUCTION. Full GPU run. 2 T4 VMs, real survivor universe,
+  # 13 checkpoints, W&B online. This is the real thing.
+  #
+  # data_source points at the production universe config. The actual ticker
+  # list (WRDS-sourced survivor set) must be supplied separately; the config
+  # documents how. See configs/data_sources/sp500_full.yaml.
+  # ---------------------------------------------------------------------------
+  azure_production:
+    target: "azure"
+    model_suffix: ""
+    experiment_suffix: ""
+    infra_config: "configs/infrastructure/production.yaml"
+    data_source: "configs/data_sources/sp500_full.yaml"
+    expected_checkpoints: 13
+    resource_group: "thesis-rg"
+    location: "australiaeast"
+    registry_name: "thesisregistry"
+    storage_account: "thesisartifacts"
+    db_server: "thesis-manifest-db"
+    container_prefix: "thesis-tier"
+    container_suffix: ""
+    vm:
+      count: 2
+      size: "Standard_NC8as_T4_v3"
+      image: "Ubuntu2204"
+      gpu: true
+    wandb_mode: "online"

@@ -3,7 +3,7 @@
 #
 # Worker VM creation, ACR pull role, Custom Script Extension delivery, and
 # the production GPU startup script generator.
-# Loaded by scripts/azure_provision.ps1. Never run this file directly.
+# Loaded by scripts/deploy.ps1. Never run this file directly.
 #
 # The startup script is built as an array of single lines joined with LF.
 # NOT a here-string. Here-strings have fragile open and close markers that
@@ -15,61 +15,85 @@
 
 function New-StartupScript {
     <#
-    Production GPU startup script: Docker, NVIDIA container toolkit,
-    Azure CLI, image pull, then the experiment container with GPU access.
+    Unified startup script generator for BOTH GPU (production) and CPU
+    (smoke test) VMs. The GPU toolkit block and the --gpus flag are included
+    only when $Config.VMs.Gpu is true. Every config path (infra, models,
+    experiments, data source) is read from $Config.Experiment, which the
+    deployment loader derived from deployment.yaml. Nothing is hardcoded:
+    a Tier 5 added to deployment.yaml flows straight through the --models
+    line with no change here.
+
     Output goes to /var/log/experiment.log on the VM as a local fallback;
-    the primary log is the BlobStorageLogHandler inside the container.
+    the primary log is the BlobStorageLogHandler inside the container, which
+    flushes to Blob Storage every 30 seconds.
+
+    Built as an array of single lines joined with LF. No here-strings, no
+    backslash continuations: those kept getting corrupted by editors and
+    zip round-trips. Single lines cannot be corrupted that way.
     #>
     param($Config, [string]$DbDsn, [string]$StorageKey)
 
     $registryName   = $Config.Registry.Name
     $imageTag       = "$registryName.azurecr.io/$($Config.Image.Tag)"
     $storageAccount = $Config.Storage.AccountName
-    $wandbKey       = $Config.Experiment.WandbApiKey
-    $dataSource     = $Config.Experiment.DataSource
-    $expectedCkpts  = $Config.Experiment.ExpectedCheckpoints
     $endpointUrl    = "https://$storageAccount.blob.core.windows.net"
+    $exp            = $Config.Experiment
+    $gpu            = $Config.VMs.Gpu
+
+    # Build the --models argument from the derived per-tier config list.
+    $modelsArg = ($exp.ModelConfigs -join " ")
+
+    $gpuFlag = ""
+    if ($gpu) { $gpuFlag = " --gpus all" }
+
+    # W&B: online for production (needs the key), disabled for smoke.
+    $wandbEnv = ' -e WANDB_MODE="disabled"'
+    if ($exp.WandbMode -eq "online") {
+        $wandbEnv = " -e WANDB_API_KEY=`"$($exp.WandbApiKey)`" -e WANDB_MODE=`"online`""
+    }
 
     $dockerRun = (
-        'docker run --rm --gpus all' +
+        "docker run --rm$gpuFlag" +
         " -e MANIFEST_DB_DSN=`"$DbDsn`"" +
         " -e STORAGE_ENDPOINT_URL=`"$endpointUrl`"" +
         " -e STORAGE_ACCESS_KEY=`"$storageAccount`"" +
         " -e STORAGE_SECRET_KEY=`"$StorageKey`"" +
-        " -e WANDB_API_KEY=`"$wandbKey`"" +
-        ' -e WANDB_MODE="online"' +
+        $wandbEnv +
         " $imageTag" +
         ' python scripts/run_experiment.py' +
-        ' --infra configs/infrastructure/production.yaml' +
-        ' --models configs/models/tier1.yaml configs/models/tier2.yaml configs/models/tier3.yaml configs/models/tier4.yaml' +
-        ' --hyperparameter configs/experiments/hyperparameter.yaml' +
-        ' --threshold configs/experiments/threshold.yaml' +
-        ' --walkforward configs/experiments/walkforward.yaml' +
-        " --data-source $dataSource" +
-        " --expected-checkpoints $expectedCkpts" +
+        " --infra $($exp.InfraConfig)" +
+        " --models $modelsArg" +
+        " --hyperparameter $($exp.ExperimentConfigs.Hyperparameter)" +
+        " --threshold $($exp.ExperimentConfigs.Threshold)" +
+        " --walkforward $($exp.ExperimentConfigs.Walkforward)" +
+        " --data-source $($exp.DataSource)" +
+        " --expected-checkpoints $($exp.ExpectedCheckpoints)" +
         ' > /var/log/experiment.log 2>&1'
     )
 
-    $lines = @(
-        '#!/bin/bash',
-        'set -e',
-        '# Docker from Ubuntu apt repo, not get.docker.com (GPG failures on Azure Ubuntu at boot).',
-        'apt-get update',
-        'DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io',
-        'systemctl enable --now docker',
-        'usermod -aG docker azureuser',
-        '# NVIDIA container toolkit for GPU passthrough.',
-        'distribution=$(. /etc/os-release;echo $ID$VERSION_ID)',
-        'curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | apt-key add -',
-        'curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list | tee /etc/apt/sources.list.d/nvidia-docker.list',
-        'apt-get update && apt-get install -y nvidia-container-toolkit',
-        'systemctl restart docker',
-        'curl -sL https://aka.ms/InstallAzureCLIDeb | bash',
-        'az login --identity',
-        "az acr login --name $registryName",
-        "docker pull $imageTag",
-        $dockerRun
-    )
+    $lines = [System.Collections.Generic.List[string]]::new()
+    $lines.Add('#!/bin/bash')
+    $lines.Add('set -e')
+    $lines.Add('# Docker from Ubuntu apt repo, not get.docker.com (GPG failures on Azure Ubuntu at boot).')
+    $lines.Add('apt-get update')
+    $lines.Add('DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io')
+    $lines.Add('systemctl enable --now docker')
+    $lines.Add("usermod -aG docker $($Config.VMs.AdminUser)")
+
+    if ($gpu) {
+        $lines.Add('# NVIDIA container toolkit for GPU passthrough.')
+        $lines.Add('distribution=$(. /etc/os-release;echo $ID$VERSION_ID)')
+        $lines.Add('curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | apt-key add -')
+        $lines.Add('curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list | tee /etc/apt/sources.list.d/nvidia-docker.list')
+        $lines.Add('apt-get update && apt-get install -y nvidia-container-toolkit')
+        $lines.Add('systemctl restart docker')
+    }
+
+    $lines.Add('curl -sL https://aka.ms/InstallAzureCLIDeb | bash')
+    $lines.Add('az login --identity')
+    $lines.Add("az acr login --name $registryName")
+    $lines.Add("docker pull $imageTag")
+    $lines.Add($dockerRun)
 
     return ($lines -join "`n")
 }

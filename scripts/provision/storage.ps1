@@ -2,7 +2,7 @@
 # scripts/provision/storage.ps1
 #
 # Blob Storage account and per-tier containers.
-# Loaded by scripts/azure_provision.ps1. Never run this file directly.
+# Loaded by scripts/deploy.ps1. Never run this file directly.
 # =============================================================================
 
 

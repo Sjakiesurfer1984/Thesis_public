@@ -2,7 +2,7 @@
 # scripts/provision/registry.ps1
 #
 # Resource group, container registry, and the Docker build and push.
-# Loaded by scripts/azure_provision.ps1. Never run this file directly.
+# Loaded by scripts/deploy.ps1. Never run this file directly.
 # =============================================================================
 
 

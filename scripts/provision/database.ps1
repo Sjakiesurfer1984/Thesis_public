@@ -2,7 +2,7 @@
 # scripts/provision/database.ps1
 #
 # PostgreSQL Flexible Server and the manifest database.
-# Loaded by scripts/azure_provision.ps1. Never run this file directly.
+# Loaded by scripts/deploy.ps1. Never run this file directly.
 #
 # The db create subcommand has used both --database-name and --name across
 # Azure CLI versions, and --database-name on server create was repurposed

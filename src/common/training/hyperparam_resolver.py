@@ -139,9 +139,10 @@ def resolve_hyperparams(
 
         effective.update(gridc_winner)
 
-        # Tier 2 also requires the best correlation threshold obtained
-        # during Grid B.
-        if job.tier == 2:
+        # A tier that requires a threshold sweep also inherits the best
+        # correlation threshold found during Grid B. Declared per-tier in the
+        # config (requires_threshold_sweep), not a hardcoded tier check.
+        if mc.requires_threshold_sweep:
             gridb_winner = get_grid_b_winner(db_conn)
 
             effective.update(gridb_winner)

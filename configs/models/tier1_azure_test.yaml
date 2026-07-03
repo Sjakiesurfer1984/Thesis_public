@@ -10,8 +10,5 @@ tier: 1
 
 # Azure plumbing test only: max_epochs=3 so each job finishes in seconds.
 
-
-
-
-
-
+# Design flag: Tier 1 locks dropout at 0.2, sweeps learning rate only.
+sweep_dropout: false

@@ -12,8 +12,6 @@ tier: 2
 
 # Azure plumbing test only: max_epochs=3 so each job finishes in seconds.
 
-
-
-
-
-
+# Design flag: Tier 2 is the only tier with a correlation threshold to
+# sweep, so its Grid A waits on Grid B and it inherits the Grid B winner.
+requires_threshold_sweep: true

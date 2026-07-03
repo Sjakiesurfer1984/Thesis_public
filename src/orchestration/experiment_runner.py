@@ -123,12 +123,17 @@ class ExperimentRunner:
         )
 
         # ── 4. Dispatch table ───────────────────────────────────────────
-        from src.models.tier1.train_unit import build_real_train_fn as t1
-        from src.models.tier2.train_unit import build_real_train_fn as t2
-        from src.models.tier3.train_unit import build_real_train_fn as t3
-        from src.models.tier4.train_unit import build_real_train_fn as t4
+        # Importing each tier's train_unit registers its builder into the
+        # TierRegistry. The dispatch table is then built by asking the
+        # registry for each tier present in the model configs, so no tier
+        # number is hardcoded here. Adding a Tier 5 means adding its
+        # train_unit (which self-registers); this block does not change.
+        import src.models.tier1.train_unit  # noqa: F401  (registers tier 1)
+        import src.models.tier2.train_unit  # noqa: F401  (registers tier 2)
+        import src.models.tier3.train_unit  # noqa: F401  (registers tier 3)
+        import src.models.tier4.train_unit  # noqa: F401  (registers tier 4)
 
-        builders = {1: t1, 2: t2, 3: t3, 4: t4}
+        from src.orchestration.tier_registry import build_train_fn_for
 
         dispatch: dict[int, TierHandler] = {}
         for tier, model_cfg in self._model_configs.items():
@@ -140,7 +145,7 @@ class ExperimentRunner:
                 schedule=self._wf_experiment,
             )
             storage = build_storage_repository_from_infra(self._infra, tier)
-            train_fn = builders[tier](context)
+            train_fn = build_train_fn_for(tier, context)
             dispatch[tier] = TierHandler(storage=storage, train_fn=train_fn)
 
         # ── 5. Worker (drain the queue, all grids) ──────────────────────

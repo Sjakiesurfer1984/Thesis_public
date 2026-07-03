@@ -53,6 +53,20 @@ class ModelConfig:
     rolling_window_days: Optional[int] = None
     graph_recompute_every_days: Optional[int] = None
 
+    # Design flags. These move per-tier experiment-design decisions out of
+    # hardcoded "if tier == N" branches in the seeders and into each tier's
+    # own config, where they are visible and changeable.
+    #
+    # sweep_dropout: whether Grid C sweeps dropout for this tier. Tier 1 sets
+    #   this false because its dropout is locked at 0.2 (Shang et al. 2021);
+    #   it sweeps learning rate only. Every other tier sweeps the full grid.
+    # requires_threshold_sweep: whether this tier needs a Grid B correlation
+    #   threshold sweep. Only Tier 2 has a threshold to sweep, so its Grid A
+    #   waits on Grid B and its hyperparameter resolution pulls the Grid B
+    #   winner. Other tiers depend only on Grid C.
+    sweep_dropout: bool = True
+    requires_threshold_sweep: bool = False
+
 
 def load_model_config(path: str) -> ModelConfig:
     with open(path, encoding="utf-8") as f:
@@ -76,6 +90,8 @@ def load_model_config(path: str) -> ModelConfig:
         graph_recompute_every_days=(
             int(raw["graph_recompute_every_days"]) if "graph_recompute_every_days" in raw else None
         ),
+        sweep_dropout=bool(raw.get("sweep_dropout", True)),
+        requires_threshold_sweep=bool(raw.get("requires_threshold_sweep", False)),
     )
 
 

@@ -32,11 +32,12 @@ class WalkForwardSeeder(Seeder):
         num_checkpoints = compute_num_checkpoints(self._experiment)
         jobs: list[JobSpec] = []
         for tier in sorted(self._model_configs):
-            # Determine prerequisite set for this tier's Grid A
-            if tier == 2:
-                prereq = "gridb:tier2"  # Tier 2 waits for Grid B which waits for Grid C
+            # Whether this tier's Grid A waits on a Grid B threshold sweep is
+            # declared per-tier (requires_threshold_sweep), not a tier check.
+            if self._model_configs[tier].requires_threshold_sweep:
+                prereq = f"gridb:tier{tier}"  # waits for Grid B (which waits for Grid C)
             else:
-                prereq = f"gridc:tier{tier}"  # Tiers 1, 3, 4 just wait for their Grid C
+                prereq = f"gridc:tier{tier}"  # waits only for its Grid C
 
             seeds = self._experiment.seeds.get(tier, [0])
             for seed in seeds:

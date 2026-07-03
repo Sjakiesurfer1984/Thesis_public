@@ -26,13 +26,16 @@ class HyperparameterSeeder(Seeder):
     def generate(self) -> list[JobSpec]:
         jobs: list[JobSpec] = []
         for tier in sorted(self._model_configs):
-            if tier == 1:
-                combos = [{"learning_rate": lr, "dropout": 0.2}
-                          for lr in self._experiment.learning_rate_grid]
-            else:
+            # Whether to sweep dropout is a per-tier design decision declared
+            # in the tier's config (sweep_dropout), not a hardcoded tier check.
+            # A tier that locks dropout sweeps learning rate only.
+            if self._model_configs[tier].sweep_dropout:
                 combos = [{"learning_rate": lr, "dropout": dr}
                           for lr in self._experiment.learning_rate_grid
                           for dr in self._experiment.dropout_grid]
+            else:
+                combos = [{"learning_rate": lr, "dropout": self._model_configs[tier].dropout}
+                          for lr in self._experiment.learning_rate_grid]
 
             for combo in combos:
                 for seed in self._experiment.tuning_seeds:

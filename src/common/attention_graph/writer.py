@@ -79,16 +79,20 @@ class InstrumentedWriter:
         storage: StorageRepository,
         db_conn,
         tickers: list[str],
+        tier: int,
         seed: int,
         checkpoint_idx: int,
+        prefix: str,
         top_k: int = DEFAULT_TOP_K,
         batch_size: int = DEFAULT_BATCH_SIZE,
     ) -> None:
         self._storage = storage
         self._conn = db_conn
         self._tickers = tickers
+        self._tier = tier
         self._seed = seed
         self._checkpoint_idx = checkpoint_idx
+        self._prefix = prefix
         self._top_k = top_k
         self._batch_size = batch_size
         self._buffer: list[DayCapture] = []
@@ -135,14 +139,9 @@ class InstrumentedWriter:
             self._write_batch()
         self._write_dense_archive()
         logger.info(
-            "[instrumented] seed=%d checkpoint=%d: %d days archived",
-            self._seed, self._checkpoint_idx, len(self._all_dates),
+            "[instrumented] %s: %d days archived",
+            self._prefix, len(self._all_dates),
         )
-
-    def _checkpoint_prefix(self) -> str:
-        """Return the canonical storage prefix for this checkpoint's artifacts."""
-        from src.common.training.artifact_persister import checkpoint_prefix
-        return checkpoint_prefix(3, self._seed, self._checkpoint_idx)
 
     def _write_batch(self) -> None:
         """Commit buffered days to Postgres: meta rows, sparse edges, scalar stats."""
@@ -152,7 +151,7 @@ class InstrumentedWriter:
         # The dense_key stored in Postgres points to the attention.npz file
         # that _write_dense_archive will produce, so analysis queries can
         # join directly from the sparse edge rows to the full tensor archive.
-        dense_key = f"{self._checkpoint_prefix()}/attention.npz"
+        dense_key = f"{self._prefix}/attention.npz"
 
         with self._conn, self._conn.cursor() as cur:
             for capture in self._buffer:
@@ -160,10 +159,10 @@ class InstrumentedWriter:
                 cur.execute(
                     """INSERT INTO attention_graph_meta
                        (tier, seed, checkpoint_idx, trading_day, day_index, vix_close, regime, dense_key)
-                       VALUES (3, %s, %s, %s, %s, %s, %s, %s)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                        ON CONFLICT (seed, checkpoint_idx, trading_day) DO NOTHING
                        RETURNING id""",
-                    (self._seed, self._checkpoint_idx, capture.trading_day,
+                    (self._tier, self._seed, self._checkpoint_idx, capture.trading_day,
                      capture.day_index, capture.vix_close, capture.regime, dense_key),
                 )
                 row = cur.fetchone()
@@ -312,13 +311,12 @@ class InstrumentedWriter:
         if not self._all_dates:
             return
 
-        from src.common.training.artifact_persister import checkpoint_prefix
         from src.common.training.artifact_writers import (
             AttentionTensorWriter,
             MemoryTensorWriter,
         )
 
-        prefix = checkpoint_prefix(3, self._seed, self._checkpoint_idx)
+        prefix = self._prefix
 
         AttentionTensorWriter(
             attn_weights=self._all_attn_weights,
@@ -336,6 +334,10 @@ class InstrumentedWriter:
             dates=self._all_dates,
             tickers=self._tickers,
         ).write(prefix, self._storage)
+
+
+
+
 
 
 

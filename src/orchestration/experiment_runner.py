@@ -18,6 +18,7 @@ those are the only claimable jobs. As Grid C results land per tier,
 downstream jobs become claimable per the prerequisite rules. Maximum
 parallelism across tiers. No human intervention between stages.
 """
+
 from __future__ import annotations
 
 import logging
@@ -29,7 +30,9 @@ import time
 from src.common.config.context import TrainContext
 from src.common.config.data_source import DataSourceConfig
 from src.common.config.experiment import (
-    HyperparameterConfig, ThresholdConfig, WalkForwardConfig,
+    HyperparameterConfig,
+    ThresholdConfig,
+    WalkForwardConfig,
 )
 from src.common.config.infrastructure import InfrastructureConfig
 from src.common.config.model import ModelConfig
@@ -69,45 +72,62 @@ class ExperimentRunner:
         manifest = JobManifest(self._infra.db_dsn)
         manifest.create_schema()
         from src.common.attention_graph.schema import create_attention_graph_schema
+
         create_attention_graph_schema(manifest._conn)
         logger.info("schema ready (manifest + sweep_results + attention graph tables)")
 
-        from src.common.config.experiment import compute_num_checkpoints, describe_schedule
+        from src.common.config.experiment import (
+            compute_num_checkpoints,
+            describe_schedule,
+        )
+
         n_checkpoints = compute_num_checkpoints(self._wf_experiment)
         logger.info("walk-forward schedule: %s", describe_schedule(self._wf_experiment))
 
         # ── 2. Seed ALL THREE grids at once ─────────────────────────────
         # Grid C (no prerequisites, immediately claimable)
-        hp_jobs = HyperparameterSeeder(self._hp_experiment, self._model_configs).generate()
+        hp_jobs = HyperparameterSeeder(
+            self._hp_experiment, self._model_configs
+        ).generate()
         n_hp = manifest.seed_jobs(hp_jobs)
-        logger.info("Grid C: seeded %d new jobs (%d existed)", n_hp, len(hp_jobs) - n_hp)
+        logger.info(
+            "Grid C: seeded %d new jobs (%d existed)", n_hp, len(hp_jobs) - n_hp
+        )
 
         # Grid B (depends on Grid C tier 2)
         # Only seed if Tier 2 is in the model configs
         if 2 in self._model_configs:
             th_jobs = ThresholdSeeder(self._th_experiment).generate()
             n_th = manifest.seed_jobs(th_jobs)
-            logger.info("Grid B: seeded %d new jobs (%d existed)", n_th, len(th_jobs) - n_th)
+            logger.info(
+                "Grid B: seeded %d new jobs (%d existed)", n_th, len(th_jobs) - n_th
+            )
 
         # Grid A (depends on Grid C/Grid B per tier)
         wf_jobs = WalkForwardSeeder(self._wf_experiment, self._model_configs).generate()
         n_wf = manifest.seed_jobs(wf_jobs)
-        logger.info("Grid A: seeded %d new jobs (%d existed)", n_wf, len(wf_jobs) - n_wf)
+        logger.info(
+            "Grid A: seeded %d new jobs (%d existed)", n_wf, len(wf_jobs) - n_wf
+        )
 
         # ── 3. Reaper ───────────────────────────────────────────────────
         reaper = threading.Thread(
             target=self._reaper_loop,
             args=(manifest, self._infra.stale_timeout_seconds),
-            daemon=True, name="reaper",
+            daemon=True,
+            name="reaper",
         )
         reaper.start()
-        logger.info("reaper started (stale timeout: %ds)", self._infra.stale_timeout_seconds)
+        logger.info(
+            "reaper started (stale timeout: %ds)", self._infra.stale_timeout_seconds
+        )
 
         # ── 4. Dispatch table ───────────────────────────────────────────
         from src.models.tier1.train_unit import build_real_train_fn as t1
         from src.models.tier2.train_unit import build_real_train_fn as t2
         from src.models.tier3.train_unit import build_real_train_fn as t3
         from src.models.tier4.train_unit import build_real_train_fn as t4
+
         builders = {1: t1, 2: t2, 3: t3, 4: t4}
 
         dispatch: dict[int, TierHandler] = {}
@@ -132,7 +152,9 @@ class ExperimentRunner:
             heartbeat_interval_seconds=self._infra.heartbeat_interval_seconds,
             # No job_type filter: workers drain everything in dependency order
         )
-        logger.info("worker %s starting (will drain all grids in dependency order)", worker_id)
+        logger.info(
+            "worker %s starting (will drain all grids in dependency order)", worker_id
+        )
         runner.run_forever()
 
         # ── 6. Result ───────────────────────────────────────────────────
@@ -141,12 +163,16 @@ class ExperimentRunner:
         pending = counts.get("pending", 0)
         logger.info(
             "final: done=%d  failed=%d  pending=%d  in_progress=%d",
-            counts.get("done", 0), failed, pending, counts.get("in_progress", 0),
+            counts.get("done", 0),
+            failed,
+            pending,
+            counts.get("in_progress", 0),
         )
         if pending > 0:
             logger.warning(
                 "%d jobs still pending. probably permanently-failed prerequisites. "
-                "investigate the 'failed' jobs.", pending,
+                "investigate the 'failed' jobs.",
+                pending,
             )
         manifest.close()
         return 1 if (failed > 0 or pending > 0) else 0
@@ -161,10 +187,6 @@ class ExperimentRunner:
             except Exception as exc:  # noqa: BLE001
                 logger.error("reaper error (will retry): %s", exc)
             time.sleep(60)
-
-
-
-
 
 
 

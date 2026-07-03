@@ -109,9 +109,11 @@ class Tier3LatentTGNTrainer:
 
             conn = psycopg2.connect(context.db_dsn)
             conn.autocommit = False
+            from src.common.training.artifact_persister import checkpoint_prefix as _cp
             writer = InstrumentedWriter(
                 storage=storage, db_conn=conn, tickers=data.tickers,
-                seed=job.seed, checkpoint_idx=job.checkpoint_idx,
+                tier=job.tier, seed=job.seed, checkpoint_idx=job.checkpoint_idx,
+                prefix=_cp(job.tier, job.seed, job.checkpoint_idx),
                 top_k=10, batch_size=50,
             )
 
@@ -145,6 +147,10 @@ class Tier3LatentTGNTrainer:
             logger.info("[tier3] instrumented capture complete")
         except Exception as exc:
             logger.warning("[tier3] instrumented capture failed (non-fatal): %s", exc)
+
+
+
+
 
 
 

@@ -31,3 +31,7 @@ Write-Host "  az group delete --name $RESOURCE_GROUP --yes" -ForegroundColor Red
 
 
 
+
+
+
+

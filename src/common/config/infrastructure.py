@@ -4,6 +4,7 @@ Contains only deployment-level settings. Never contains model parameters
 or experiment parameters. The same infrastructure config works for any
 experiment type (hyperparameter sweep, threshold sweep, walkforward).
 """
+
 from __future__ import annotations
 
 import os
@@ -16,18 +17,20 @@ import yaml
 @dataclass(frozen=True)
 class StorageConfig:
     """Object storage settings."""
-    endpoint_url: Optional[str]       # None = real S3/Azure, set = MinIO
+
+    endpoint_url: Optional[str]  # None = real S3/Azure, set = MinIO
     access_key: Optional[str]
     secret_key: Optional[str]
-    buckets: dict[int, str]           # {tier: bucket_name}
+    buckets: dict[int, str]  # {tier: bucket_name}
 
 
 @dataclass(frozen=True)
 class InfrastructureConfig:
     """All deployment-level settings. Never contains model or experiment params."""
+
     db_dsn: str
     storage: StorageConfig
-    device: str                        # "cpu" or "cuda"
+    device: str  # "cpu" or "cuda"
     heartbeat_interval_seconds: int
     stale_timeout_seconds: int
 
@@ -59,10 +62,6 @@ def load_infrastructure_config(path: str) -> InfrastructureConfig:
         heartbeat_interval_seconds=int(w.get("heartbeat_interval_seconds", 30)),
         stale_timeout_seconds=int(w.get("stale_timeout_seconds", 300)),
     )
-
-
-
-
 
 
 

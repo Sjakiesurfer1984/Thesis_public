@@ -12,7 +12,7 @@ Two access patterns:
    Used for heatmap animations, full-graph visualizations, PCA on attention patterns.
 
 Usage:
-    reader = AttentionGraphReader(storage, db_conn)
+    reader = AttentionGraphReader(storage, db_conn, tickers, tier=3)
 
     # Sparse: fast targeted queries
     edges = reader.top_edges_for_stock(seed=0, checkpoint_idx=5,
@@ -82,10 +82,11 @@ class AttentionGraphReader:
         order) as was passed to the writer.
     """
 
-    def __init__(self, storage: StorageRepository, db_conn, tickers: list[str]) -> None:
+    def __init__(self, storage: StorageRepository, db_conn, tickers: list[str], tier: int) -> None:
         self._storage = storage
         self._conn = db_conn
         self._tickers = tickers
+        self._tier = tier
         self._ticker_to_idx = {t: i for i, t in enumerate(tickers)}
 
     # ── sparse queries (Postgres) ────────────────────────────────────────
@@ -287,10 +288,9 @@ class AttentionGraphReader:
             'dates': (D,) string array
             'tickers': (N,) string array
         """
-        key = (
-            f"attention_graphs/tier3/seed{seed}/"
-            f"checkpoint{checkpoint_idx}/dense.npz"
-        )
+        from src.common.training.artifact_persister import checkpoint_prefix
+
+        key = f"{checkpoint_prefix(self._tier, seed, checkpoint_idx)}/attention.npz"
         raw = self._storage.load(key)
         buf = io.BytesIO(raw)
         return dict(np.load(buf, allow_pickle=False))

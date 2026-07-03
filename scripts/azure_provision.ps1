@@ -79,7 +79,7 @@ function Build-ProductionConfig {
             AdminUser = "azureuser"
         }
         Experiment = @{
-            DataSource          = "configs/data_sources/yfinance.yaml"
+            DataSource          = "configs/data_sources/sp500_full.yaml"
             ExpectedCheckpoints = 13
             WandbApiKey         = $Secrets["AZURE_WANDB_API_KEY"]
         }

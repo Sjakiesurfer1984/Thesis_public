@@ -1,6 +1,11 @@
 import os
 
-# Folders and files to ignore
+# Folders to ignore by NAME anywhere in the tree.
+# NOTE: "data" is deliberately NOT here. A bare "data" ignore also matched
+# src/common/data (the source module), silently dropping it from every
+# codebase.txt and therefore every zip, which broke the build repeatedly.
+# The real target is the top-level data/ folder of downloaded market files,
+# handled by IGNORE_PATHS below instead.
 IGNORE_DIRS = {
     ".git",
     "__pycache__",
@@ -12,13 +17,22 @@ IGNORE_DIRS = {
     ".vscode",
     "node_modules",
     "logs",
-    "data",
     "docs",
     "tests",
     "codebase.txt",
     "uv.lock",
     ".dependencygraph",
     "out",
+}
+
+# Folders to ignore by PATH (relative to repo root). These skip a specific
+# location without matching same-named folders elsewhere. This is how the
+# top-level data/ of bulky market files is excluded while src/common/data
+# (source code) is kept.
+IGNORE_PATHS = {
+    os.path.normpath("./data"),
+    os.path.normpath("./azure_results"),
+    os.path.normpath("./local_results"),
 }
 ALLOWED_EXTENSIONS = {".py", ".sh", ".md", ".json", ".yaml", ".yml", ".ini", ".ps1", ".bat", ".txt", ".ps", ".toml", ".csv", ".example"}
 
@@ -29,8 +43,12 @@ ALLOWED_FILENAMES = {"Dockerfile", ".gitignore", ".env.azure.example"}
 
 with open("codebase.txt", "w", encoding="utf-8") as outfile:
     for root, dirs, files in os.walk("."):
-        # Modify dirs in-place to skip ignored directories
-        dirs[:] = [d for d in dirs if d not in IGNORE_DIRS]
+        # Skip ignored directories by name, and by exact path.
+        dirs[:] = [
+            d for d in dirs
+            if d not in IGNORE_DIRS
+            and os.path.normpath(os.path.join(root, d)) not in IGNORE_PATHS
+        ]
 
         for file in files:
             if file in ALLOWED_FILENAMES or any(file.endswith(ext) for ext in ALLOWED_EXTENSIONS):

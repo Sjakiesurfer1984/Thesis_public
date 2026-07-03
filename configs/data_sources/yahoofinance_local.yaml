@@ -1,19 +1,16 @@
-# Reduced yfinance universe for local plumbing tests with real data
-# 5 large-cap US stocks, 5 years of daily OHLCV
-# Covers enough history for the 80/20 train/val split with meaningful results
+# Reduced yfinance universe for local plumbing tests with real market data.
+# 11 large-cap US stocks, 5 years of daily OHLCV (2018-2022).
+#
+# This is a small real-data smoke test: it validates that the full pipeline
+# (download, feature engineering, date-bounded walk-forward split, graph
+# construction, training, metrics) runs against real, irregular trading
+# calendars before the full ~250-300 ticker production run. It is a
+# mechanism check, not a result.
+#
+# All 11 tickers are large, long-listed companies certain to have continuous
+# coverage across the whole 2018-2022 window, so none get dropped by the
+# empty-data guard in load_universe.
 type: yahoofinance
-tickers: ["AAPL", "MSFT", "GOOGL", "NVDA", "AMZN"]
+tickers: ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META", "JPM", "JNJ", "XOM", "PG", "V"]
 start_date: "2018-01-01"
 end_date: "2022-12-31"
-
-
-
-
-
-
-
-
-
-
-
-

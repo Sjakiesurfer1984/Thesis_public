@@ -26,6 +26,13 @@ from src.common.data.synthetic import generate_synthetic_universe
 
 __all__ = ["load_universe"]
 
+# Module-level cache for yfinance downloads, keyed on (tickers, start, end).
+# Every job in one container process shares the same download instead of
+# each of the 9 smoke-test jobs hitting Yahoo's API again. Populated on the
+# first job, reused by the rest. Synthetic data is not cached: it is
+# seed-dependent and cheap to regenerate.
+_yfinance_cache: dict[tuple, dict[str, pd.DataFrame]] = {}
+
 
 def load_universe(config: DataSourceConfig, seed: int) -> dict[str, pd.DataFrame]:
     """Return {ticker: OHLCV DataFrame} for the given data source config.
@@ -42,7 +49,20 @@ def load_universe(config: DataSourceConfig, seed: int) -> dict[str, pd.DataFrame
         )
 
     if isinstance(config, YahooFinanceDataConfig):
-        return _load_yahoofinance_universe(config)
+        import logging
+        cache_key = (tuple(config.tickers), config.start_date, config.end_date)
+        if cache_key not in _yfinance_cache:
+            logging.getLogger(__name__).info(
+                "downloading yfinance universe (%d tickers, first job; caching for this run)",
+                len(config.tickers),
+            )
+            _yfinance_cache[cache_key] = _load_yahoofinance_universe(config)
+        else:
+            logging.getLogger(__name__).info(
+                "using cached yfinance universe (%d tickers)",
+                len(_yfinance_cache[cache_key]),
+            )
+        return _yfinance_cache[cache_key]
 
     raise ValueError(f"unsupported data source config: {type(config).__name__}")
 

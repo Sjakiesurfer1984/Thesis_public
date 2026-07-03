@@ -72,14 +72,16 @@ environments:
 
   # ---------------------------------------------------------------------------
   # AZURE SMOKE TEST. Real Azure, minimal cost. One B1s CPU VM, 9 jobs,
-  # 3 epochs each, synthetic data. Proves the whole cloud path end to end.
+  # 3 epochs each, real 11-ticker yfinance data. Proves the whole cloud path
+  # end to end on real market prices. The download is cached once per run and
+  # reused by every job (see src/common/data caching).
   # ---------------------------------------------------------------------------
   azure_smoke:
     target: "azure"
     model_suffix: "_azure_test"
     experiment_suffix: "_azure_test"
     infra_config: "configs/infrastructure/azure_free_tier_test.yaml"
-    data_source: "configs/data_sources/synthetic.yaml"
+    data_source: "configs/data_sources/yahoofinance_local.yaml"
     expected_checkpoints: 1
     resource_group: "thesis-free-tier-test-rg"
     location: "australiaeast"

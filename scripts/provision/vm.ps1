@@ -117,6 +117,27 @@ function New-WorkerVM {
     #>
     param($Config, [string]$VmName, [string]$StartupScriptPath)
 
+    # Idempotency guard. A VM from a previous failed run blocks recreation:
+    # Azure refuses to change the SSH key on an existing VM
+    # (PropertyChangeNotAllowed on linuxConfiguration.ssh.publicKeys). Rather
+    # than making the user hand-delete it (or nuke the whole resource group,
+    # which is far slower), detect a stale VM and delete just it plus its
+    # disk here. The database and storage are already idempotent; this brings
+    # the VM in line so a failed run never needs manual cleanup.
+    $existing = az vm show `
+        --resource-group $Config.ResourceGroup.Name `
+        --name           $VmName `
+        --query          "name" -o tsv 2>$null
+
+    if ($existing) {
+        Write-Host "$VmName already exists (stale from a prior run). Deleting it first..." -ForegroundColor Yellow
+        az vm delete `
+            --resource-group $Config.ResourceGroup.Name `
+            --name           $VmName `
+            --yes 2>$null
+        Write-Host "Stale $VmName deleted." -ForegroundColor Gray
+    }
+
     Write-Host "Creating $VmName..." -ForegroundColor Yellow
 
     az vm create `

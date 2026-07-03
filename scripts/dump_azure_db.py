@@ -1,0 +1,92 @@
+#!/usr/bin/env python
+"""Dump the Azure experiment database to a local archive for offline querying.
+
+Reads the DB server name from configs/deployment.yaml for the chosen
+environment and the admin password from .env.azure, assembles the Azure DSN,
+and dumps the whole database via pg_dump into a compressed archive. Then
+prints the exact pg_restore command to load it into your local
+docker-compose Postgres so you can run SQL against it locally.
+
+Usage:
+    python scripts/dump_azure_db.py --environment azure_smoke
+    python scripts/dump_azure_db.py --environment azure_production --out ./db_dumps/prod.dump
+
+Then (with the local stack running via docker compose):
+    <the pg_restore command this script prints>
+"""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+import yaml
+
+from src.common.export.postgres_export import PgDumpArchiver, restore_command
+
+
+def read_env_value(env_path: Path, key: str) -> str | None:
+    if not env_path.exists():
+        return None
+    for line in env_path.read_text().splitlines():
+        line = line.strip()
+        if line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip() == key:
+            return v.strip()
+    return None
+
+
+def build_azure_dsn(environment: str, repo_root: Path) -> str:
+    """Assemble the Azure Postgres DSN from deployment.yaml + .env.azure.
+
+    Mirrors how database.ps1 builds it: user, password, server host, db name.
+    The optional AZURE_RESOURCE_SUFFIX is applied to the server name exactly
+    as the provisioning does, so the host matches a suffixed deployment.
+    """
+    deployment = yaml.safe_load((repo_root / "configs" / "deployment.yaml").read_text())
+    env = deployment["environments"][environment]
+
+    suffix = read_env_value(repo_root / ".env.azure", "AZURE_RESOURCE_SUFFIX") or ""
+    password = read_env_value(repo_root / ".env.azure", "AZURE_DB_ADMIN_PASSWORD")
+    if not password:
+        raise SystemExit("AZURE_DB_ADMIN_PASSWORD not set in .env.azure")
+
+    db_user = deployment["admin"]["db_user"]
+    server = f"{env['db_server']}{suffix}"
+    host = f"{server}.postgres.database.azure.com"
+    db_name = "manifest"
+
+    return f"postgresql://{db_user}:{password}@{host}:5432/{db_name}"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--environment", default="azure_smoke",
+                        help="deployment.yaml environment whose database to dump")
+    parser.add_argument("--out", default=None,
+                        help="output archive path (default: ./db_dumps/<environment>.dump)")
+    parser.add_argument("--local-dsn",
+                        default="postgresql://postgres:postgres@localhost:5432/manifest",
+                        help="local DSN to print in the restore command")
+    args = parser.parse_args()
+
+    repo_root = Path(__file__).resolve().parent.parent
+    out_path = Path(args.out) if args.out else repo_root / "db_dumps" / f"{args.environment}.dump"
+
+    source_dsn = build_azure_dsn(args.environment, repo_root)
+
+    print(f"Dumping {args.environment} database to {out_path} ...")
+    archive = PgDumpArchiver().dump(source_dsn, out_path)
+    size_mb = archive.stat().st_size / (1024 * 1024)
+    print(f"Done. Archive: {archive} ({size_mb:.1f} MB)")
+
+    print("\nTo query it locally, start the local stack, then restore:")
+    print("  docker compose -f docker/docker-compose.local.yml up -d postgres")
+    print("  " + " ".join(restore_command(archive, args.local_dsn)))
+    print("\nThen connect and run SQL, e.g.:")
+    print(f"  psql \"{args.local_dsn}\" -c \"SELECT regime, COUNT(*) FROM attention_graph_meta GROUP BY regime;\"")
+
+
+if __name__ == "__main__":
+    main()

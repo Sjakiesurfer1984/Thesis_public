@@ -82,6 +82,16 @@ class PgToolLocator:
             f"and retry."
         )
 
+    def __init__(self, preferred_version: str | None = None) -> None:
+        """preferred_version pins the client tools to a specific PostgreSQL
+        major version (e.g. '16'), so dump and restore use binaries matching
+        the target server. Without it, the newest installed version is used,
+        which breaks when the server is older (a newer archive format cannot
+        be read by an older pg_restore). Composition: callers that know their
+        server version inject it; others get sensible newest-first default.
+        """
+        self._preferred_version = preferred_version
+
     def _candidate_dirs(self) -> list[str]:
         system = platform.system()
         if system == "Windows":
@@ -91,11 +101,21 @@ class PgToolLocator:
         else:
             patterns = self._LINUX_GLOBS
 
-        dirs: list[str] = []
+        found: list[str] = []
         for pattern in patterns:
-            # newest version last after sort, so reverse to prefer newest
-            dirs.extend(sorted(glob.glob(pattern), reverse=True))
-        return dirs
+            found.extend(glob.glob(pattern))
+
+        # If a version was pinned, prefer dirs whose path contains that major
+        # version (e.g. '\PostgreSQL\16\bin'), so the matching client wins even
+        # when a newer one is installed. Remaining dirs follow, newest first,
+        # as a fallback.
+        if self._preferred_version:
+            token = self._preferred_version
+            matching = [d for d in found if f"{token}" in d]
+            others = sorted([d for d in found if d not in matching], reverse=True)
+            return matching + others
+
+        return sorted(found, reverse=True)
 
     @staticmethod
     def _exe_name(tool: str) -> str:
@@ -255,3 +275,66 @@ class AzureFirewallManager:
             if flag in help_text:
                 return flag
         return candidates[0]
+
+
+class DatabaseRestorer:
+    """Restore a dump archive into a local Postgres, creating the target
+    database first if it does not exist.
+
+    Composed of a PgToolLocator (to find pg_restore and the psql/createdb
+    helpers regardless of PATH) rather than assuming the tools are on PATH,
+    mirroring the dumper. Kept separate from the dumper so dump and restore
+    are independent concerns that can be used and tested on their own.
+    """
+
+    def __init__(self, locator: PgToolLocator | None = None) -> None:
+        self._locator = locator or PgToolLocator()
+
+    def ensure_database(self, admin_dsn: str, db_name: str) -> None:
+        """Create db_name if it is absent. admin_dsn must point at an existing
+        database on the same server (conventionally 'postgres') so we have
+        somewhere to issue CREATE DATABASE from.
+        """
+        psql = self._locator.locate("psql")
+        # -tAc: tuples only, unaligned, single command; returns '1' if present.
+        check = subprocess.run(
+            [psql, admin_dsn, "-tAc",
+             f"SELECT 1 FROM pg_database WHERE datname = '{db_name}'"],
+            capture_output=True, text=True,
+        )
+        if check.stdout.strip() == "1":
+            return
+        create = subprocess.run(
+            [psql, admin_dsn, "-c", f'CREATE DATABASE "{db_name}"'],
+            capture_output=True, text=True,
+        )
+        if create.returncode != 0:
+            raise RuntimeError(
+                f"Failed to create database {db_name}:\n{create.stderr.strip()}"
+            )
+
+    def restore(self, archive_path: Path, target_dsn: str) -> None:
+        """Restore the archive into target_dsn. --clean --if-exists makes a
+        repeat restore idempotent (drops then recreates objects).
+        """
+        pg_restore = self._locator.locate("pg_restore")
+        cmd = [
+            pg_restore,
+            "--clean", "--if-exists",
+            "--no-owner", "--no-privileges",
+            "--jobs", "4",
+            "--dbname", target_dsn,
+            str(archive_path),
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        # pg_restore returns non-zero on benign warnings (e.g. "does not exist,
+        # skipping" from --clean on a fresh db). Treat as fatal only if the
+        # archive itself could not be read or the connection failed.
+        if result.returncode != 0 and (
+            "could not" in result.stderr.lower()
+            or "connection" in result.stderr.lower()
+            or "fatal" in result.stderr.lower()
+        ):
+            raise RuntimeError(
+                f"pg_restore failed:\n{result.stderr.strip()}"
+            )

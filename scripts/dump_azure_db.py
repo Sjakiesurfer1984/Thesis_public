@@ -87,6 +87,9 @@ def main() -> None:
                         help="local DSN to print in the restore command")
     parser.add_argument("--no-firewall", action="store_true",
                         help="skip auto-adding this machine's IP to the DB firewall")
+    parser.add_argument("--pg-version", default=None,
+                        help="pin pg_dump to this major version (e.g. 16) so the "
+                             "archive matches the local server you will restore into")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
@@ -110,7 +113,9 @@ def main() -> None:
             raise SystemExit(1)
 
     print(f"Dumping {args.environment} database to {out_path} ...")
-    archive = PgDumpArchiver().dump(source_dsn, out_path)
+    from src.common.export.postgres_export import PgToolLocator
+    locator = PgToolLocator(preferred_version=args.pg_version) if args.pg_version else None
+    archive = PgDumpArchiver(locator=locator).dump(source_dsn, out_path)
     size_mb = archive.stat().st_size / (1024 * 1024)
     print(f"Done. Archive: {archive} ({size_mb:.1f} MB)")
 

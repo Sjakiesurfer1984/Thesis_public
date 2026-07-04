@@ -160,7 +160,7 @@ class InstrumentedWriter:
                     """INSERT INTO attention_graph_meta
                        (tier, seed, checkpoint_idx, trading_day, day_index, vix_close, regime, dense_key)
                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                       ON CONFLICT (seed, checkpoint_idx, trading_day) DO NOTHING
+                       ON CONFLICT (tier, seed, checkpoint_idx, trading_day) DO NOTHING
                        RETURNING id""",
                     (self._tier, self._seed, self._checkpoint_idx, capture.trading_day,
                      capture.day_index, capture.vix_close, capture.regime, dense_key),

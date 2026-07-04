@@ -17,7 +17,7 @@ _ATTENTION_GRAPH_SCHEMA = """
 -- Metadata: one row per (seed, checkpoint, day).
 CREATE TABLE IF NOT EXISTS attention_graph_meta (
     id              SERIAL PRIMARY KEY,
-    tier            INTEGER NOT NULL DEFAULT 3,
+    tier            INTEGER NOT NULL,
     seed            INTEGER NOT NULL,
     checkpoint_idx  INTEGER NOT NULL,
     trading_day     DATE NOT NULL,
@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS attention_graph_meta (
     regime          TEXT,
     dense_key       TEXT NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (seed, checkpoint_idx, trading_day)
+    UNIQUE (tier, seed, checkpoint_idx, trading_day)
 );
 CREATE INDEX IF NOT EXISTS idx_attn_meta_regime
     ON attention_graph_meta (regime);

@@ -26,10 +26,80 @@ them and fails with a clear, actionable message if they are not on PATH.
 """
 from __future__ import annotations
 
+import glob
+import platform
 import shutil
 import subprocess
 from abc import ABC, abstractmethod
 from pathlib import Path
+
+
+class PgToolLocator:
+    """Locates PostgreSQL client binaries (pg_dump, pg_restore) on any machine.
+
+    PATH is checked first. When it misses (the common case on Windows, where
+    the installer does not add its bin folder to PATH), the standard install
+    locations are searched, newest version first. This makes having the tools
+    on PATH optional rather than required, so the dump "just works" after a
+    default PostgreSQL client install with no manual PATH editing.
+
+    It is a separate collaborator, not logic buried in the archiver, so the
+    location strategy can be tested and swapped independently (composition).
+    """
+
+    # Glob patterns for the default install bin dirs, per OS. Newest version
+    # sorts last, so we reverse to prefer it.
+    _WINDOWS_GLOBS = [
+        r"C:\Program Files\PostgreSQL\*\bin",
+        r"C:\Program Files (x86)\PostgreSQL\*\bin",
+    ]
+    _MAC_GLOBS = [
+        "/Applications/Postgres.app/Contents/Versions/*/bin",
+        "/opt/homebrew/opt/postgresql@*/bin",
+        "/usr/local/opt/postgresql@*/bin",
+    ]
+    _LINUX_GLOBS = [
+        "/usr/lib/postgresql/*/bin",
+        "/usr/pgsql-*/bin",
+    ]
+
+    def locate(self, tool: str) -> str:
+        """Return the full path to `tool`, or raise with an actionable message."""
+        on_path = shutil.which(tool)
+        if on_path:
+            return on_path
+
+        for bin_dir in self._candidate_dirs():
+            candidate = Path(bin_dir) / self._exe_name(tool)
+            if candidate.exists():
+                return str(candidate)
+
+        raise RuntimeError(
+            f"{tool} not found on PATH or in any standard PostgreSQL install "
+            f"location. Install the PostgreSQL client tools (Windows: "
+            f"'winget install PostgreSQL.PostgreSQL.16'; Linux: the "
+            f"postgresql-client package; Mac: 'brew install postgresql@16') "
+            f"and retry."
+        )
+
+    def _candidate_dirs(self) -> list[str]:
+        system = platform.system()
+        if system == "Windows":
+            patterns = self._WINDOWS_GLOBS
+        elif system == "Darwin":
+            patterns = self._MAC_GLOBS
+        else:
+            patterns = self._LINUX_GLOBS
+
+        dirs: list[str] = []
+        for pattern in patterns:
+            # newest version last after sort, so reverse to prefer newest
+            dirs.extend(sorted(glob.glob(pattern), reverse=True))
+        return dirs
+
+    @staticmethod
+    def _exe_name(tool: str) -> str:
+        return f"{tool}.exe" if platform.system() == "Windows" else tool
 
 
 class DatabaseDumper(ABC):
@@ -47,15 +117,16 @@ class PgDumpArchiver(DatabaseDumper):
     Custom format is compressed, smaller than plain SQL, and restores with
     pg_restore including parallel workers. It is the right choice for the
     production-scale daily_statistics and attention_graph_edges tables.
+
+    The pg_dump binary is resolved through an injected PgToolLocator, so the
+    tool being on PATH is optional (composition over a hardcoded lookup).
     """
 
+    def __init__(self, locator: PgToolLocator | None = None) -> None:
+        self._locator = locator or PgToolLocator()
+
     def dump(self, source_dsn: str, out_path: Path) -> Path:
-        if shutil.which("pg_dump") is None:
-            raise RuntimeError(
-                "pg_dump not found on PATH. Install the PostgreSQL client tools "
-                "(e.g. 'winget install PostgreSQL.PostgreSQL' on Windows, or the "
-                "postgresql-client package on Linux) and retry."
-            )
+        pg_dump = self._locator.locate("pg_dump")
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -63,7 +134,7 @@ class PgDumpArchiver(DatabaseDumper):
         # so the dump restores cleanly into a local database with a different
         # role (local uses 'postgres', Azure uses 'pgadmin').
         cmd = [
-            "pg_dump",
+            pg_dump,
             "--format=custom",
             "--compress=9",
             "--no-owner",
@@ -81,16 +152,20 @@ class PgDumpArchiver(DatabaseDumper):
         return out_path
 
 
-def restore_command(archive_path: Path, target_dsn: str) -> list[str]:
+def restore_command(archive_path: Path, target_dsn: str,
+                    locator: PgToolLocator | None = None) -> list[str]:
     """Build the pg_restore command to load an archive into a local database.
 
     Returned as a list (not run here) so the caller can print it for the user
-    to run against their already-running local Postgres, or execute it. Uses
-    --clean --if-exists so re-restoring over an existing local database is
-    idempotent, and -j4 for parallel restore.
+    to run against their already-running local Postgres, or execute it. The
+    pg_restore binary is resolved the same way as pg_dump, so the printed
+    command works even when the tools are not on PATH. Uses --clean --if-exists
+    so re-restoring over an existing local database is idempotent, and -j4 for
+    parallel restore.
     """
+    pg_restore = (locator or PgToolLocator()).locate("pg_restore")
     return [
-        "pg_restore",
+        pg_restore,
         "--clean",
         "--if-exists",
         "--no-owner",

@@ -218,7 +218,7 @@ class AzureFirewallManager:
         cmd = [
             self._az, "postgres", "flexible-server", "firewall-rule", "create",
             "--resource-group", resource_group,
-            "--name", server,
+            "--server-name", server,
             "--rule-name", rule_name,
             "--start-ip-address", ip,
             "--end-ip-address", ip,

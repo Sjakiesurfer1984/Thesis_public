@@ -17,7 +17,16 @@ Then (with the local stack running via docker compose):
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
+
+# Ensure the repo root is on sys.path so `import src...` resolves whether this
+# script is run directly (python scripts/dump_azure_db.py) or as a module. In
+# the container PYTHONPATH=/app handles this; locally nothing does, so the
+# script makes itself self-contained rather than depending on how it is invoked.
+_REPO_ROOT = Path(__file__).resolve().parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 import yaml
 

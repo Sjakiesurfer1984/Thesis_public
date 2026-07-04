@@ -20,6 +20,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -63,8 +64,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=5432,
                         help="local Postgres port (5433 if a second server took 5432)")
     parser.add_argument("--user", default="postgres")
-    parser.add_argument("--password", default="postgres",
-                        help="local Postgres password")
+    parser.add_argument("--password",
+                        default=os.environ.get("LOCAL_PG_PASSWORD", "postgres"),
+                        help="local Postgres password (or set LOCAL_PG_PASSWORD env var)")
     parser.add_argument("--dbname", default="manifest",
                         help="target database name to create and restore into")
     parser.add_argument("--pg-version", default=None,

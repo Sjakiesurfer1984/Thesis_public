@@ -5,14 +5,14 @@ Reads the DB server name from configs/deployment.yaml for the chosen
 environment and the admin password from .env.azure, assembles the Azure DSN,
 and dumps the whole database via pg_dump into a compressed archive. Then
 prints the exact pg_restore command to load it into your local
-docker-compose Postgres so you can run SQL against it locally.
+local Postgres so you can run SQL against it locally.
 
 Usage:
     python scripts/dump_azure_db.py --environment azure_smoke
     python scripts/dump_azure_db.py --environment azure_production --out ./db_dumps/prod.dump
 
-Then (with the local stack running via docker compose):
-    <the pg_restore command this script prints>
+Then restore it locally with:
+    python scripts/restore_local_db.py --dump db_dumps/azure_smoke.dump
 """
 from __future__ import annotations
 
@@ -33,7 +33,6 @@ import yaml
 from src.common.export.postgres_export import (
     AzureFirewallManager,
     PgDumpArchiver,
-    restore_command,
 )
 
 
@@ -82,9 +81,6 @@ def main() -> None:
                         help="deployment.yaml environment whose database to dump")
     parser.add_argument("--out", default=None,
                         help="output archive path (default: ./db_dumps/<environment>.dump)")
-    parser.add_argument("--local-dsn",
-                        default="postgresql://postgres:postgres@localhost:5432/manifest",
-                        help="local DSN to print in the restore command")
     parser.add_argument("--no-firewall", action="store_true",
                         help="skip auto-adding this machine's IP to the DB firewall")
     parser.add_argument("--pg-version", default=None,
@@ -119,11 +115,8 @@ def main() -> None:
     size_mb = archive.stat().st_size / (1024 * 1024)
     print(f"Done. Archive: {archive} ({size_mb:.1f} MB)")
 
-    print("\nTo query it locally, start the local stack, then restore:")
-    print("  docker compose -f docker/docker-compose.local.yml up -d postgres")
-    print("  " + " ".join(restore_command(archive, args.local_dsn)))
-    print("\nThen connect and run SQL, e.g.:")
-    print(f"  psql \"{args.local_dsn}\" -c \"SELECT regime, COUNT(*) FROM attention_graph_meta GROUP BY regime;\"")
+    print("\nRestore it into your local Postgres with:")
+    print(f"  uv run python scripts/restore_local_db.py --dump {out_path.relative_to(_REPO_ROOT)}")
 
 
 if __name__ == "__main__":

@@ -30,7 +30,11 @@ if str(_REPO_ROOT) not in sys.path:
 
 import yaml
 
-from src.common.export.postgres_export import PgDumpArchiver, restore_command
+from src.common.export.postgres_export import (
+    AzureFirewallManager,
+    PgDumpArchiver,
+    restore_command,
+)
 
 
 def read_env_value(env_path: Path, key: str) -> str | None:
@@ -46,12 +50,13 @@ def read_env_value(env_path: Path, key: str) -> str | None:
     return None
 
 
-def build_azure_dsn(environment: str, repo_root: Path) -> str:
-    """Assemble the Azure Postgres DSN from deployment.yaml + .env.azure.
+def build_azure_connection(environment: str, repo_root: Path):
+    """Assemble Azure Postgres connection details from deployment.yaml + .env.azure.
 
-    Mirrors how database.ps1 builds it: user, password, server host, db name.
-    The optional AZURE_RESOURCE_SUFFIX is applied to the server name exactly
-    as the provisioning does, so the host matches a suffixed deployment.
+    Returns (dsn, resource_group, server). Mirrors how database.ps1 builds
+    them: user, password, server host, db name. The optional
+    AZURE_RESOURCE_SUFFIX is applied to the server name exactly as the
+    provisioning does, so the host matches a suffixed deployment.
     """
     deployment = yaml.safe_load((repo_root / "configs" / "deployment.yaml").read_text())
     env = deployment["environments"][environment]
@@ -62,11 +67,13 @@ def build_azure_dsn(environment: str, repo_root: Path) -> str:
         raise SystemExit("AZURE_DB_ADMIN_PASSWORD not set in .env.azure")
 
     db_user = deployment["admin"]["db_user"]
+    resource_group = f"{env['resource_group']}{suffix}"
     server = f"{env['db_server']}{suffix}"
     host = f"{server}.postgres.database.azure.com"
     db_name = "manifest"
 
-    return f"postgresql://{db_user}:{password}@{host}:5432/{db_name}"
+    dsn = f"postgresql://{db_user}:{password}@{host}:5432/{db_name}"
+    return dsn, resource_group, server
 
 
 def main() -> None:
@@ -78,12 +85,29 @@ def main() -> None:
     parser.add_argument("--local-dsn",
                         default="postgresql://postgres:postgres@localhost:5432/manifest",
                         help="local DSN to print in the restore command")
+    parser.add_argument("--no-firewall", action="store_true",
+                        help="skip auto-adding this machine's IP to the DB firewall")
     args = parser.parse_args()
 
     repo_root = Path(__file__).resolve().parent.parent
     out_path = Path(args.out) if args.out else repo_root / "db_dumps" / f"{args.environment}.dump"
 
-    source_dsn = build_azure_dsn(args.environment, repo_root)
+    source_dsn, resource_group, server = build_azure_connection(args.environment, repo_root)
+
+    # Ensure this machine's IP can reach the server. The DB firewall only
+    # admits IPs it has been told about; a new laptop or a changed IP would
+    # otherwise time out. This adds the current IP (idempotent per machine)
+    # so the dump works from anywhere with no manual firewall step. Skippable
+    # with --no-firewall for locked-down setups where rules are managed
+    # centrally.
+    if not args.no_firewall:
+        try:
+            ip = AzureFirewallManager().ensure_rule(resource_group, server)
+            print(f"Firewall: this machine ({ip}) can reach {server}.")
+        except Exception as exc:  # noqa: BLE001
+            print(f"Firewall step failed: {exc}")
+            print("If you manage firewall rules yourself, rerun with --no-firewall.")
+            raise SystemExit(1)
 
     print(f"Dumping {args.environment} database to {out_path} ...")
     archive = PgDumpArchiver().dump(source_dsn, out_path)

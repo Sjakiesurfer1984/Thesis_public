@@ -174,3 +174,61 @@ def restore_command(archive_path: Path, target_dsn: str,
         "--dbname", target_dsn,
         str(archive_path),
     ]
+
+
+class AzureFirewallManager:
+    """Ensures the current machine's public IP can reach an Azure Postgres
+    server, by adding a firewall rule via the Azure CLI before a dump.
+
+    This exists because the database firewall only admits IPs it has been
+    told about. The provisioning opens it to Azure services (so the VM can
+    connect during a run), but never to the operator's laptop. Every new
+    machine, every changed IP, every different person hits a connection
+    timeout until their IP is added. Rather than a manual az command each
+    time, the dump ensures the rule itself, so it is one command from any
+    machine.
+
+    It is a separate collaborator (composition), so the firewall concern is
+    isolated from the dump logic and can be tested or swapped on its own.
+    The rule name is derived from the IP, so re-running from the same machine
+    is idempotent and running from a new machine simply adds that machine.
+    """
+
+    def __init__(self, locator: "PgToolLocator | None" = None) -> None:
+        # az is resolved through PATH; unlike pg tools it is reliably there
+        # after an az login, but we keep the signature uniform for testing.
+        self._az = shutil.which("az") or "az"
+
+    def public_ip(self) -> str:
+        """Return this machine's public IP, via a tiny HTTP lookup."""
+        import urllib.request
+        with urllib.request.urlopen("https://api.ipify.org", timeout=10) as resp:
+            return resp.read().decode().strip()
+
+    def ensure_rule(self, resource_group: str, server: str) -> str:
+        """Add (or update) a firewall rule admitting this machine's IP.
+
+        Returns the IP that was opened. Idempotent: the rule name is derived
+        from the IP, so repeated runs from the same machine are no-ops and a
+        new machine adds its own rule without disturbing others.
+        """
+        ip = self.public_ip()
+        rule_name = "auto-" + ip.replace(".", "-")
+
+        cmd = [
+            self._az, "postgres", "flexible-server", "firewall-rule", "create",
+            "--resource-group", resource_group,
+            "--name", server,
+            "--rule-name", rule_name,
+            "--start-ip-address", ip,
+            "--end-ip-address", ip,
+            "--only-show-errors",
+        ]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"Failed to add firewall rule for {ip} on {server} "
+                f"(exit {result.returncode}):\n{result.stderr.strip()}\n"
+                f"Are you logged in? Try 'az login'."
+            )
+        return ip

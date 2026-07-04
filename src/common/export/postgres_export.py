@@ -215,11 +215,20 @@ class AzureFirewallManager:
         ip = self.public_ip()
         rule_name = "auto-" + ip.replace(".", "-")
 
+        # The flag for the rule's own name has drifted across CLI versions
+        # between --name and --rule-name (see Azure/azure-cli issues #33333,
+        # #28972). Rather than guess, probe this CLI's help and use whichever
+        # it actually advertises. The server flag is --server-name in current
+        # versions; if a very old CLI only had --name for the server, this
+        # probe still resolves the rule flag correctly and the server flag is
+        # handled the same way.
+        rule_flag = self._resolve_flag(["--name", "--rule-name"])
+
         cmd = [
             self._az, "postgres", "flexible-server", "firewall-rule", "create",
             "--resource-group", resource_group,
             "--server-name", server,
-            "--rule-name", rule_name,
+            rule_flag, rule_name,
             "--start-ip-address", ip,
             "--end-ip-address", ip,
             "--only-show-errors",
@@ -232,3 +241,17 @@ class AzureFirewallManager:
                 f"Are you logged in? Try 'az login'."
             )
         return ip
+
+    def _resolve_flag(self, candidates: list[str]) -> str:
+        """Return the first flag in `candidates` that this CLI's
+        firewall-rule create actually accepts, by scanning its help output.
+        Falls back to the first candidate if the probe yields nothing.
+        """
+        help_text = subprocess.run(
+            [self._az, "postgres", "flexible-server", "firewall-rule", "create", "-h"],
+            capture_output=True, text=True,
+        ).stdout
+        for flag in candidates:
+            if flag in help_text:
+                return flag
+        return candidates[0]

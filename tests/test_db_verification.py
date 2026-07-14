@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from src.common.export.db_verification import (
     AllTiersRanCheck,
+    AttentionStatisticsNonZeroCheck,
     DailyStatisticsPopulatedCheck,
     DailyStatisticsSchemaCheck,
     DenseKeyPresentCheck,
@@ -73,6 +74,7 @@ def _healthy_port() -> FakeQueryPort:
             "FROM manifest GROUP BY tier": [(1, 2), (2, 3), (3, 2), (4, 2)],
             "FROM attention_graph_meta GROUP BY tier": [(2, 253), (3, 253)],
             "COUNT(DISTINCT e.head_idx)": [(2, 4), (3, 4)],
+            "AVG(d.density_head0)": [(2, 0.909, 2.30, 10.0), (3, 0.43, 2.35, 4.83)],
             "FROM sweep_results GROUP BY tier": [(1, 4), (2, 5), (3, 4), (4, 2)],
         },
     )
@@ -89,7 +91,8 @@ def test_all_pass_on_healthy_db():
     for check in [ManifestCompletedCheck(), AllTiersRanCheck(),
                   SweepResultsRecordedCheck(), InstrumentedTiersHaveMetaCheck(),
                   EdgesLinkToMetaCheck(), DailyStatisticsSchemaCheck(),
-                  DailyStatisticsPopulatedCheck(), DenseKeyPresentCheck()]:
+                  DailyStatisticsPopulatedCheck(), DenseKeyPresentCheck(),
+                  AttentionStatisticsNonZeroCheck()]:
         assert _run(check, port).passed, f"{check.name} should pass on healthy db"
 
 
@@ -101,6 +104,16 @@ def test_catches_missing_tier3_instrumentation():
     result = _run(InstrumentedTiersHaveMetaCheck(), port)
     assert not result.passed, "must FAIL when tier 3 wrote no meta rows"
     assert "3" in result.detail
+
+
+def test_catches_all_zero_attention_stats():
+    """THE second regression test: tier 2 rows exist and are non-NULL but all
+    ZERO, exactly what the attention-weights-not-returned bug produced."""
+    port = _healthy_port()
+    port._row_sets["AVG(d.density_head0)"] = [(2, 0.0, 0.0, 0.0), (3, 0.43, 2.35, 4.83)]
+    result = _run(AttentionStatisticsNonZeroCheck(), port)
+    assert not result.passed, "must FAIL when tier 2 attention stats are all zero"
+    assert "2" in result.detail
 
 
 def test_catches_orphan_edges():

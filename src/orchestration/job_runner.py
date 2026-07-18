@@ -15,13 +15,11 @@ train Tier 1, Tier 2, Tier 3, and Tier 4 jobs in any order, without restarting
 or switching configs. If Tier 1's jobs finish first, the worker immediately
 picks up Tier 2's jobs. No GPU ever sits idle while another tier has work.
 
-The dispatch table is built once at startup in run_experiment.py:
-    dispatch = {
-        1: TierHandler(storage=tier1_storage, train_fn=tier1_train),
-        2: TierHandler(storage=tier2_storage, train_fn=tier2_train),
-        3: TierHandler(storage=tier3_storage, train_fn=tier3_train),
-        4: TierHandler(storage=tier4_storage, train_fn=tier4_train),
-    }
+The dispatch table is built once at startup, inside ExperimentRunner.run()
+(src/orchestration/experiment_runner.py, ~line 166), one entry per tier:
+    dispatch[tier] = TierHandler(storage=<tier bucket>, train_fn=<tier train fn>)
+    # where train_fn comes from TierRegistry.build_train_fn_for(tier, context),
+    # and each tier self-registered its builder at import (tier{N}/train_unit.py).
 
 Each TierHandler bundles:
   - storage: which bucket to save results to (tier1-local, tier2-local, etc.)

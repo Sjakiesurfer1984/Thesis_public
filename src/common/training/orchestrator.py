@@ -65,19 +65,34 @@ def run_training(
     pipeline. It knows the sequence of operations but delegates every
     individual task to specialised components.
 
-    Parameters
+    Parameters (WHERE EACH COMES FROM)
     ----------
     job
-        Manifest entry describing the experiment.
+        Manifest entry describing the experiment (tier, job_type, seed,
+        checkpoint, hyperparams). Comes from: JobRunner claimed it from the
+        Postgres manifest (SELECT ... FOR UPDATE SKIP LOCKED) and passed it
+        into the tier's train_fn, which calls this.
 
     storage
         Repository used to persist checkpoints, metrics and predictions.
+        Comes from: the TierHandler for this tier (built in
+        ExperimentRunner.run()); it is this tier's blob bucket behind the
+        StorageRepository interface (MinIO locally, Azure Blob in cloud).
 
     context
-        Global training configuration.
+        Global training configuration (device cpu/cuda, db DSN, universe).
+        Comes from: TrainContext assembled in ExperimentRunner from the
+        injected InfrastructureConfig; captured into the train_fn closure.
 
     trainer
-        Tier-specific training implementation.
+        Tier-specific training implementation (the concrete TierTrainer:
+        Tier1GCNTrainer / Tier2TGNTrainer / Tier3LatentTGNTrainer /
+        Tier4TransformerTrainer). Comes from: TierRegistry.build_train_fn_for(),
+        which used the builder each tier self-registered at import
+        (tier{N}/train_unit.py). This is the ONLY tier-specific object here;
+        everything else in run_training is tier-agnostic. This function calls
+        trainer.build / train_epoch / validate / predict / post_hook and never
+        knows which tier it is.
     """
 
     # ================================================================

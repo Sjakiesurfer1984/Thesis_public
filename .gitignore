@@ -23,3 +23,8 @@ run.log
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Data sources
+data/*.parquet
+# data panels - baked into image at build time, not tracked in git
+data/*.parquet

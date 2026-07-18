@@ -14,6 +14,7 @@ dependencies = [
     "wandb>=0.16",
     "pandas_market_calendars>=4.4",  # exact NYSE trading-day counts for checkpoint scheduling
     "azure-storage-blob==12.20.0",  # Azure Blob backend for storage_repository
+    "pyarrow>=16.0",  # parquet engine for the survivor-panel data source
 ]
 
 # This is a deployable application (orchestration scripts + src/), not a

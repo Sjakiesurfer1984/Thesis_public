@@ -1,0 +1,31 @@
+# LOCAL PLUMBING model config: identical to tier4_production.yaml but with
+# max_epochs=5, patience=3 so each job finishes in seconds. Undertrained on
+# purpose -- this exists to prove artifacts are produced, not to learn anything.
+# Tier 4: Multivariate Transformer baseline
+# Architecture and hyperparameters only
+# No graph and no memory
+
+tier: 4
+
+# Architecture
+in_dim: 6
+hidden_dim: 64
+num_heads: 4
+
+# Hyperparameters
+learning_rate: 0.0005
+dropout: 0.2
+max_epochs: 5
+early_stopping_patience: 3
+
+
+
+
+
+
+
+
+
+
+
+

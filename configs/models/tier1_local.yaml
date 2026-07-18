@@ -1,0 +1,24 @@
+# LOCAL PLUMBING model config: identical to tier1_production.yaml but with
+# max_epochs=5, patience=3 so each job finishes in seconds. Undertrained on
+# purpose -- this exists to prove artifacts are produced, not to learn anything.
+# Tier 1: Static GCN baseline (reference baseline)
+# Architecture and hyperparameters only
+
+tier: 1
+
+# Architecture
+in_dim: 6
+hidden_dim: 64
+num_heads: 4
+
+# Hyperparameters
+learning_rate: 0.0005
+dropout: 0.2
+max_epochs: 5
+early_stopping_patience: 3
+
+# Tier 1 specific: fixed at 0.3, never swept
+correlation_threshold: 0.3
+
+# Design flag: Tier 1 locks dropout at 0.2, sweeps learning rate only.
+sweep_dropout: false

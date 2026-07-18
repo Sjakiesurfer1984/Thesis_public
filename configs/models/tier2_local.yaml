@@ -1,0 +1,27 @@
+# LOCAL PLUMBING model config: identical to tier2_production.yaml but with
+# max_epochs=5, patience=3 so each job finishes in seconds. Undertrained on
+# purpose -- this exists to prove artifacts are produced, not to learn anything.
+# Tier 2: TGN with rolling heuristic correlation graph
+# Architecture and hyperparameters only
+
+tier: 2
+
+# Architecture
+in_dim: 6
+hidden_dim: 64
+num_heads: 4
+
+# Hyperparameters
+learning_rate: 0.0005
+dropout: 0.2
+max_epochs: 5
+early_stopping_patience: 3
+
+# Tier 2 specific: rolling graph parameters
+correlation_threshold: 0.3            # swept by Grid B
+rolling_window_days: 60               # window over which Pearson correlation is computed
+graph_recompute_every_days: 20        # how often the graph is rebuilt
+
+# Design flag: Tier 2 is the only tier with a correlation threshold to
+# sweep, so its Grid A waits on Grid B and it inherits the Grid B winner.
+requires_threshold_sweep: true

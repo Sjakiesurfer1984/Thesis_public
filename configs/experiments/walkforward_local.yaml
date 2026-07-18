@@ -1,16 +1,14 @@
-# Grid A: LOCAL plumbing schedule for the real-data (yfinance, 5-ticker)
-# stack.
+# Grid A: LOCAL PLUMBING TEST (minimal), on the parquet survivor slice.
 #
-# Same mechanism as the production walkforward.yaml, compressed to fit
-# inside the local yfinance universe's downloaded range (see
-# configs/data_sources/yahoofinance_local.yaml, 2018-01-01 to 2022-12-31)
-# and using a shorter retrain cadence (30 trading days instead of 60).
+# Bare-minimum walk-forward: a single checkpoint per tier, one seed, just to
+# prove the main-run path end to end -- data loads from the parquet source,
+# every tier trains, and every artifact type is produced and stored
+# (including Tier 2/3 attention and memory). Not a result: the window is tiny
+# and the universe is a 12-stock slice. The production config is the real run.
 #
-# 1 seed per tier (not 10) -- this is a mechanism smoke test on real
-# market data, not a result. It validates that the date-bounded expanding
-# window and the look-ahead buffer behave correctly against real,
-# irregular trading calendars (holidays, early closes) before the full
-# ~250-300 ticker production run.
+# Dates sit inside the parquet range (2014-2024) and the period is set so the
+# schedule resolves to exactly 1 checkpoint, matching --expected-checkpoints 1
+# in docker-compose.local.yml.
 
 type: walkforward
 
@@ -20,21 +18,11 @@ seeds:
   3: [0]
   4: [0]
 
-walkforward_period_days: 30
+walkforward_period_days: 400
 
 train_start: "2018-01-01"
-train_end:   "2020-06-30"
-val_start:   "2020-07-01"
-val_end:     "2021-06-30"
-test_start:  "2021-07-01"
-test_end:    "2022-12-30"
-
-
-
-
-
-
-
-
-
-
+train_end:   "2019-12-31"
+val_start:   "2020-01-01"
+val_end:     "2020-12-31"
+test_start:  "2021-01-01"
+test_end:    "2021-06-30"

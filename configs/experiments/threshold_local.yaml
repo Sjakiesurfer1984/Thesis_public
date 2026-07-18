@@ -1,17 +1,8 @@
-# Grid B: Tier 2 correlation threshold sweep -- LOCAL plumbing test.
-# Same candidates as production, 1 seed instead of 3.
+# Grid B: Tier 2 correlation threshold sweep -- LOCAL PLUMBING TEST (minimal).
+# Single candidate, one seed: runs Tier 2's threshold path exactly once to
+# prove the plumbing. Not a real sweep. Production uses the full candidate set.
 
 type: threshold
 
-candidates: [0.2, 0.3, 0.4, 0.5, 0.6]
+candidates: [0.3]
 tuning_seeds: [0]
-
-
-
-
-
-
-
-
-
-

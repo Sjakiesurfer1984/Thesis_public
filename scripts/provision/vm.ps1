@@ -82,10 +82,14 @@ function New-StartupScript {
 
     if ($gpu) {
         $lines.Add('# NVIDIA container toolkit for GPU passthrough.')
-        $lines.Add('distribution=$(. /etc/os-release;echo $ID$VERSION_ID)')
-        $lines.Add('curl -s -L https://nvidia.github.io/nvidia-docker/gpgkey | apt-key add -')
-        $lines.Add('curl -s -L https://nvidia.github.io/nvidia-docker/$distribution/nvidia-docker.list | tee /etc/apt/sources.list.d/nvidia-docker.list')
-        $lines.Add('apt-get update && apt-get install -y nvidia-container-toolkit')
+        $lines.Add('# Current install method (the old nvidia-docker/$distribution path is')
+        $lines.Add('# deprecated and resolved to ubuntu18.04, causing the install to fail).')
+        $lines.Add('curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg')
+        $lines.Add('curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed "s#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g" | tee /etc/apt/sources.list.d/nvidia-container-toolkit.list')
+        $lines.Add('apt-get update')
+        $lines.Add('DEBIAN_FRONTEND=noninteractive apt-get install -y nvidia-container-toolkit')
+        $lines.Add('# register the nvidia runtime with Docker and restart so --gpus works')
+        $lines.Add('nvidia-ctk runtime configure --runtime=docker')
         $lines.Add('systemctl restart docker')
     }
 

@@ -1,19 +1,12 @@
-# Grid C: LR/dropout pilot sweep -- LOCAL plumbing test.
-# Same grid as production, 1 seed instead of 3, so a local run finishes
-# in minutes. Not for drawing conclusions about which hyperparameters win.
+# Grid C: LR/dropout pilot -- LOCAL PLUMBING TEST (minimal).
+# Single point (one LR, one dropout), one seed, so the whole local run
+# finishes fast and exercises each tier exactly once. This is a plumbing
+# check, not a sweep: it exists to confirm the parquet path, artifact
+# saving, and (critically) non-zero Tier 2/3 attention capture. For the
+# real sweep use the production config.
 
 type: hyperparameter
 
-learning_rate_grid: [0.0001, 0.0005, 0.001]
-dropout_grid: [0.1, 0.2, 0.3]
+learning_rate_grid: [0.0005]
+dropout_grid: [0.2]
 tuning_seeds: [0]
-
-
-
-
-
-
-
-
-
-

@@ -92,7 +92,7 @@ environments:
     container_suffix: "-test"
     vm:
       count: 1
-      size: "Standard_B1s"
+      size: "Standard_B2s"
       image: "Ubuntu2204"
       gpu: false
     wandb_mode: "disabled"

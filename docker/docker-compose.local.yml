@@ -70,8 +70,8 @@ services:
         "--hyperparameter", "configs/experiments/hyperparameter_local.yaml",
         "--threshold", "configs/experiments/threshold_local.yaml",
         "--walkforward", "configs/experiments/walkforward_local.yaml",
-        "--data-source", "configs/data_sources/yahoofinance_local.yaml",
-        "--expected-checkpoints", "13",
+        "--data-source", "configs/data_sources/parquet_local.yaml",
+        "--expected-checkpoints", "1",
       ]
     # For GPU access on a machine with GPUs, uncomment:
     # deploy:

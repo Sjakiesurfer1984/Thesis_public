@@ -81,10 +81,16 @@ function Assert-AzureLogin {
     if ($Subscription -and $account -ne $Subscription) {
         Write-Host "  switching to subscription '$Subscription'..." -ForegroundColor Yellow
         az account set --subscription $Subscription 2>$null
-        $account = (az account show --query name -o tsv 2>$null)
-        if ($account -ne $Subscription) {
+        # Verify by comparing against BOTH name and id, because the caller may
+        # pass either. az account show --query name returns the name, so a
+        # caller who passed a subscription ID would otherwise never match and
+        # this check would throw even though the switch succeeded.
+        $curName = (az account show --query name -o tsv 2>$null)
+        $curId   = (az account show --query id   -o tsv 2>$null)
+        if ($curName -ne $Subscription -and $curId -ne $Subscription) {
             throw "Could not switch to subscription '$Subscription'. Check the name with 'az account list -o table'."
         }
+        $account = $curName
     }
     Write-Host "  Azure subscription: $account" -ForegroundColor Green
 }

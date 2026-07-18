@@ -17,6 +17,23 @@ Why all-at-once seeding: workers automatically run Grid C first because
 those are the only claimable jobs. As Grid C results land per tier,
 downstream jobs become claimable per the prerequisite rules. Maximum
 parallelism across tiers. No human intervention between stages.
+
+----------------------------------------------------------------------------
+WHERE THIS CLASS'S INPUTS COME FROM (all injected via __init__, none created here):
+  infra                 <- scripts/run_experiment.py, from --infra YAML
+                           (InfrastructureConfig: db DSN, storage, device)
+  model_configs         <- run_experiment.py, from --models YAMLs ({tier: ModelConfig})
+  hyperparameter/threshold/walkforward_experiment
+                        <- run_experiment.py, from the three experiment YAMLs
+  data_source           <- run_experiment.py, from --data-source YAML
+                           (used later by load_universe() at training time)
+Construction does NOTHING but store these. All work happens in run().
+
+WHAT run() TOUCHES (and where it lives):
+  schema/seeding  -> JobManifest (src/common/training/manifest.py)
+  the seeders     -> src/orchestration/seeders/ (Hyperparameter/Threshold/WalkForward)
+  the reaper      -> src/orchestration/reaper.py (crash recovery)
+  the worker      -> JobRunner (src/orchestration/job_runner.py) -> per-tier trainers
 """
 
 from __future__ import annotations

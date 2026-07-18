@@ -163,7 +163,7 @@ try {
     Write-Host "  container: $($Config.Storage.Containers[0])   prefix: _logs/" -ForegroundColor Gray
     Write-Host ""
     Write-Host "Download results when done:" -ForegroundColor Yellow
-    Write-Host "  python scripts/download_azure_results.py --account-name $($Config.Storage.AccountName) --account-key '<key>' --output-dir ./azure_results" -ForegroundColor Gray
+    Write-Host "  python scripts/helpers/download_azure_results.py --account-name $($Config.Storage.AccountName) --account-key '<key>' --output-dir ./azure_results" -ForegroundColor Gray
     Write-Host ""
     Write-Host "Stop compute billing (results preserved):" -ForegroundColor Yellow
     Write-Host "  .\scripts\azure_teardown.ps1 -ResourceGroup $($Config.ResourceGroup.Name) -DbServerName $($Config.Database.ServerName)" -ForegroundColor Gray

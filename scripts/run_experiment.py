@@ -1,18 +1,63 @@
-"""Entry point: run the full multi-grid experiment (C → B → A) in one go.
+"""Entry point (INNER): run the full multi-grid experiment (C -> B -> A) in one go.
 
-Workers automatically execute Grid C first (no prerequisites), then per-tier
-Grid B and Grid A as their upstream sweeps finish. No human intervention
-between stages. Maximum parallelism across tiers.
+============================================================================
+HOW TO READ THIS FILE / WHERE EVERYTHING COMES FROM
+============================================================================
+This script is the container's command. It runs inside the Docker image on
+every worker (locally via docker-compose, on Azure via the VM startup script).
+It is deliberately ENVIRONMENT-BLIND: it never reads deployment.yaml and never
+talks to Azure. Everything it needs is INJECTED as command-line arguments by
+whoever launches it. That is dependency injection at the process level.
 
-Usage:
-    python scripts/run_experiment.py \
-        --infra configs/infrastructure/local.yaml \
-        --models configs/models/tier1_production.yaml configs/models/tier2_production.yaml \
-                 configs/models/tier3_production.yaml configs/models/tier4_production.yaml \
-        --hyperparameter configs/experiments/hyperparameter_production.yaml \
-        --threshold configs/experiments/threshold_production.yaml \
-        --walkforward configs/experiments/walkforward_production.yaml \
-        --data-source configs/data_sources/yahoofinance_local.yaml \
+WHO LAUNCHES IT and supplies the arguments:
+  - local : docker/docker-compose.local.yml  (command: python scripts/run_experiment.py ...)
+  - azure : scripts/provision/common.ps1 + vm.ps1  (VM startup runs the same line)
+  Both translate deployment.yaml -> these CLI args. This script never sees
+  deployment.yaml; it only sees the resolved arguments.
+
+THE INJECTED ITEMS (argument -> parsed by -> becomes -> consumed by):
+  --infra <yaml>          -> load_infrastructure_config() -> InfrastructureConfig
+                             (db DSN, storage keys/endpoint, worker device cpu/cuda)
+                             consumed by: ExperimentRunner -> JobRunner, storage, DB
+  --models <yaml...>      -> load_model_config() (one per tier) -> {tier: ModelConfig}
+                             (layer sizes, dropout) consumed by: each tier trainer
+  --hyperparameter <yaml> -> load_experiment_config() -> Grid C (LR/dropout sweep)
+                             consumed by: HyperparameterSeeder in ExperimentRunner
+  --threshold <yaml>      -> load_experiment_config() -> Grid B (corr threshold sweep)
+                             consumed by: ThresholdSeeder in ExperimentRunner
+  --walkforward <yaml>    -> load_experiment_config() -> Grid A (main runs)
+                             consumed by: WalkForwardSeeder in ExperimentRunner
+  --data-source <yaml>    -> load_data_source_config() -> DataSourceConfig
+                             (yfinance OR parquet_panel) consumed by: load_universe()
+                             at training time, inside each tier's train_unit
+  --expected-checkpoints  -> int guard only; refuses to start unless the
+                             walk-forward schedule resolves to this many checkpoints.
+
+WHAT HAPPENS AFTER PARSING (the whole run in four lines):
+  1. Build InfrastructureConfig + install the blob log handler (live log to storage).
+  2. Load model/experiment/data configs from the injected YAML paths.
+  3. Guard: confirm the checkpoint count matches --expected-checkpoints.
+  4. Construct ExperimentRunner (does nothing yet) and call .run(), which:
+       a. creates the DB schema (idempotent),
+       b. SEEDS all three job grids into the Postgres manifest,
+       c. starts the reaper (crash recovery) + JobRunner (drains the queue).
+     See src/orchestration/experiment_runner.py for that sequence.
+
+The OUTER entry point you actually type is scripts/deploy.ps1. It provisions
+Azure and arranges for THIS script to run in the container. This file is the
+inner half of that pair.
+
+----------------------------------------------------------------------------
+Ordering is enforced by job prerequisites at claim time, not by seed order.
+
+Usage (arguments normally supplied by the launcher, not typed by hand):
+    python scripts/run_experiment.py \\
+        --infra configs/infrastructure/local.yaml \\
+        --models configs/models/tier1_production.yaml ... \\
+        --hyperparameter configs/experiments/hyperparameter_production.yaml \\
+        --threshold configs/experiments/threshold_production.yaml \\
+        --walkforward configs/experiments/walkforward_production.yaml \\
+        --data-source configs/data_sources/parquet_local.yaml \\
         --expected-checkpoints 13
 """
 

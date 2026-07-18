@@ -112,8 +112,8 @@ class Tier3LatentTGNTrainer:
             from src.common.training.artifact_persister import checkpoint_prefix as _cp
             writer = InstrumentedWriter(
                 storage=storage, db_conn=conn, tickers=data.tickers,
-                tier=job.tier, seed=job.seed, checkpoint_idx=job.checkpoint_idx,
-                prefix=_cp(job.tier, job.seed, job.checkpoint_idx),
+                tier=job.tier, seed=job.seed, checkpoint_idx=job.checkpoint_idx, job_type=job.job_type,
+                prefix=_cp(job.tier, job.seed, job.checkpoint_idx, job.job_type, job.hyperparams),
                 top_k=10, batch_size=50,
             )
 

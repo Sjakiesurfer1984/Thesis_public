@@ -1,41 +1,21 @@
 # Production data source: full survivor universe, 2014-2024.
 #
-# IMPORTANT -- READ BEFORE PRODUCTION USE:
-# tickers_file below points to a STARTER list of ~80 long-tenured S&P 500
-# constituents (large, stable companies essentially certain to have been
-# continuously listed 2014-2024). It is NOT the full ~250-300 ticker
-# survivor universe the thesis specifies. Fabricating a list of 275 exact
-# survivor tickers is not something to guess at: getting even a handful
-# wrong (wrong ticker, company delisted/renamed/acquired mid-window,
-# wrong survivorship-bias direction) would silently corrupt the universe
-# for every downstream result. Generate the real list yourself from an
-# authoritative source before the production run:
-#   1. Use a verified historical S&P 500 constituents source (e.g. your
-#      university's Bloomberg/Refinitiv terminal, or a maintained dataset
-#      such as the one published by Wharton WRDS, or, if free-source-only,
-#      cross-checked Wikipedia "S&P 500 historical changes" snapshots).
-#   2. Filter to tickers continuously listed for the FULL window
-#      2014-01-01 to 2024-12-31 (the survivor filter the thesis specifies
-#      in Section 3.2.1) -- this excludes anything that IPO'd, was
-#      delisted, or was added/removed from the index during that span.
-#   3. Replace configs/data_sources/sp500_tickers.csv with that verified
-#      list (one ticker per line).
-#   4. Re-run with this config. DataQualityChecker will still drop any
-#      ticker with insufficient yfinance coverage and log exactly what was
-#      dropped and why, but it cannot detect an incorrect survivor list --
-#      that verification has to happen before this point.
+# This is the authoritative production universe: the WRDS/CRSP survivor panel,
+# 537 S&P 500 stocks continuously listed across 2014-01-01 to 2024-12-31,
+# already survivor-filtered (see filter_survivors.py, ContinuousListingSelector).
+# Unlike the yfinance source it hits no network and is fully deterministic, so
+# every job in the production run reads an identical, verified universe.
+#
+# The panel is a single rectangular parquet keyed by (permno, date). The
+# adapter (parquet_panel source in src/common/data) splits it into one OHLCV
+# frame per stock and maps permno -> ticker via the constituents file, so
+# downstream labels and the attention instrumentation read as tickers.
+#
+# panel_path and constituents_path are container paths. The deploy step uploads
+# both parquet files to the image (or a mounted data volume) at these paths.
 
-type: yahoofinance
-tickers_file: "configs/data_sources/sp500_tickers.csv"
+type: parquet_panel
+panel_path: "data/ohlcv_survivors_2014_2024.parquet"
+constituents_path: "data/constituents.parquet"
 start_date: "2014-01-01"
 end_date: "2024-12-31"
-
-
-
-
-
-
-
-
-
-

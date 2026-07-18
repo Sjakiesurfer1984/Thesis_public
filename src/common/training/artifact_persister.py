@@ -33,6 +33,8 @@ compare that checkpoint against any other.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 
 import numpy as np
@@ -55,14 +57,37 @@ from src.common.training.train_data import TrainValData
 logger = logging.getLogger(__name__)
 
 
-def checkpoint_prefix(tier: int, seed: int, checkpoint_idx: int) -> str:
-    """Return the canonical storage path prefix for one checkpoint.
+def _job_suffix(job_type: str, hyperparams: dict | None) -> str:
+    """Disambiguating path segment for one job within a tier/seed/checkpoint.
 
-    Every artifact writer appends its own filename to this prefix.
-    Having a single source of truth for the prefix means renaming the
-    layout later requires changing exactly one line.
+    Three jobs (hyperparam_sweep, threshold_sweep, walkforward) can share the
+    same tier, seed and checkpoint_idx, so job_type alone must enter the path
+    or they overwrite one another. Sweep jobs additionally vary by
+    hyperparameters (e.g. several LR/dropout combinations under
+    hyperparam_sweep), so a short stable hash of the hyperparameters is
+    appended for those, giving each combination its own path. The walkforward
+    job has empty hyperparameters, so it reduces to just the job_type.
     """
-    return f"tier{tier}/seed{seed}/checkpoint{checkpoint_idx}"
+    if not hyperparams:
+        return job_type
+    # short, stable hash of the sorted hyperparameters
+    payload = json.dumps(hyperparams, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha1(payload.encode("utf-8")).hexdigest()[:8]
+    return f"{job_type}_{digest}"
+
+
+def checkpoint_prefix(tier: int, seed: int, checkpoint_idx: int,
+                      job_type: str = "walkforward",
+                      hyperparams: dict | None = None) -> str:
+    """Return the canonical storage path prefix for one job's checkpoint.
+
+    Every artifact writer appends its own filename to this prefix. Having a
+    single source of truth for the prefix means renaming the layout later
+    requires changing exactly one line. job_type (and, for sweeps, a
+    hyperparameter hash) is part of the path so that the three job types
+    sharing a tier/seed/checkpoint never overwrite each other's artifacts.
+    """
+    return f"tier{tier}/seed{seed}/checkpoint{checkpoint_idx}/{_job_suffix(job_type, hyperparams)}"
 
 
 class CheckpointBundle:
@@ -157,7 +182,7 @@ class ArtifactPersister:
         grad_scaler
             Optional AMP GradScaler. Same reasoning as scheduler.
         """
-        prefix = checkpoint_prefix(job.tier, job.seed, job.checkpoint_idx)
+        prefix = checkpoint_prefix(job.tier, job.seed, job.checkpoint_idx, job.job_type, job.hyperparams)
 
         writers: list[ArtifactWriter] = [
             MetadataWriter(job=job, hp=hp, data=data),

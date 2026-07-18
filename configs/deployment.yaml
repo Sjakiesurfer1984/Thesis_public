@@ -67,7 +67,7 @@ environments:
     experiment_suffix: "_local"
     walkforward_config: "configs/experiments/walkforward_local.yaml"
     infra_config: "configs/infrastructure/local.yaml"
-    data_source: "configs/data_sources/yahoofinance_local.yaml"
+    data_source: "configs/data_sources/parquet_local.yaml"
     expected_checkpoints: 1
 
   # ---------------------------------------------------------------------------
@@ -81,7 +81,7 @@ environments:
     model_suffix: "_azure_test"
     experiment_suffix: "_azure_test"
     infra_config: "configs/infrastructure/azure_free_tier_test.yaml"
-    data_source: "configs/data_sources/yahoofinance_local.yaml"
+    data_source: "configs/data_sources/parquet_local.yaml"
     expected_checkpoints: 1
     resource_group: "thesis-free-tier-test-rg"
     location: "australiaeast"
@@ -120,8 +120,8 @@ environments:
     container_prefix: "thesis-tier"
     container_suffix: ""
     vm:
-      count: 2
-      size: "Standard_NC8as_T4_v3"
+      count: 3
+      size: "Standard_NC4as_T4_v3"
       image: "Ubuntu2204"
       gpu: true
     wandb_mode: "online"

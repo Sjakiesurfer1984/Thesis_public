@@ -290,7 +290,8 @@ class AttentionGraphReader:
         """
         from src.common.training.artifact_persister import checkpoint_prefix
 
-        key = f"{checkpoint_prefix(self._tier, seed, checkpoint_idx)}/attention.npz"
+        # analysis reads the main walkforward run's instrumentation
+        key = f"{checkpoint_prefix(self._tier, seed, checkpoint_idx, 'walkforward')}/attention.npz"
         raw = self._storage.load(key)
         buf = io.BytesIO(raw)
         return dict(np.load(buf, allow_pickle=False))

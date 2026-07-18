@@ -37,9 +37,38 @@ class YahooFinanceDataConfig:
     end_date: str = "2022-12-31"
 
 
-# Kept as an alias so downstream type hints (load_universe, etc.) stay stable
-# if further sources are added later (e.g. a WRDS CSV loader).
-DataSourceConfig = YahooFinanceDataConfig
+@dataclass(frozen=True)
+class ParquetPanelDataConfig:
+    """Local parquet survivor panel (the production data source).
+
+    Reads a single rectangular OHLCV panel keyed by permno and date, as
+    produced by the WRDS survivor pull and filter. The panel is the
+    authoritative production universe (the ~537 survivor-filtered S&P 500
+    stocks, 2014-2024), so unlike the yfinance source it hits no network and
+    is fully deterministic.
+
+    panel_path:
+        Path to the combined survivor panel parquet.
+    constituents_path:
+        Optional path to a permno -> ticker mapping parquet. When present,
+        universe keys are human-readable tickers; when absent, the permno is
+        used as a string key. Either way the stock identity is stable.
+    start_date, end_date:
+        Inclusive date bounds. The panel may be pre-trimmed to these, but the
+        loader applies them again so a config can train on a sub-window
+        without a separate file.
+    """
+    type: str = "parquet_panel"
+    panel_path: str = ""
+    constituents_path: Optional[str] = None
+    start_date: str = "2014-01-01"
+    end_date: str = "2024-12-31"
+    max_stocks: Optional[int] = None  # cap universe for fast local plumbing tests
+
+
+# Union of supported source configs. Downstream type hints (load_universe,
+# etc.) stay stable as further sources are added.
+DataSourceConfig = YahooFinanceDataConfig | ParquetPanelDataConfig
 
 
 def _read_tickers_file(path: str) -> list[str]:
@@ -53,6 +82,19 @@ def load_data_source_config(raw: dict) -> DataSourceConfig:
         raise ValueError("no data_source config provided")
 
     source_type = raw.get("type", "yahoofinance")
+
+    if source_type == "parquet_panel":
+        panel_path = raw.get("panel_path")
+        if not panel_path:
+            raise ValueError("parquet_panel data source requires 'panel_path'")
+        return ParquetPanelDataConfig(
+            panel_path=str(panel_path),
+            constituents_path=(str(raw["constituents_path"])
+                               if raw.get("constituents_path") else None),
+            start_date=str(raw.get("start_date", "2014-01-01")),
+            end_date=str(raw.get("end_date", "2024-12-31")),
+            max_stocks=(int(raw["max_stocks"]) if raw.get("max_stocks") else None),
+        )
 
     if source_type == "yahoofinance":
         tickers = list(raw.get("tickers", []))

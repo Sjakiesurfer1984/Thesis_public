@@ -65,7 +65,12 @@ class RollingCorrelationStrategy(GraphConstructionStrategy):
 
         n = len(tickers)
         adjacency = (np.abs(corr) > self._threshold).astype(np.float32)
-        np.fill_diagonal(adjacency, 1.0)  # self-loops
+        # Add self-loops: every stock connects to itself. Thesis Section 3.2.4
+        # requires Tier 2 to receive "the same self-loop and symmetric
+        # normalisation treatment" as Tier 1, so this must match
+        # StaticCorrelationStrategy. Without self-loops, a stock could not
+        # attend to itself and self_attn_head would read 0.
+        np.fill_diagonal(adjacency, 1.0)
 
         src, dst = np.nonzero(adjacency)
         self._current_graph = torch.tensor(np.stack([src, dst]), dtype=torch.long)

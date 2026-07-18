@@ -24,6 +24,11 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 
+def _f(x) -> str:
+    """Format a possibly-None numeric for findings output."""
+    return "None" if x is None else f"{float(x):.3f}"
+
+
 # --------------------------------------------------------------------------
 # Contract constants: the single source of truth for "what must be saved".
 # --------------------------------------------------------------------------
@@ -217,6 +222,41 @@ class DenseKeyPresentCheck(Check):
         return CheckResult(self.name, ok, detail, [f"missing dense_key: {missing}"])
 
 
+class AttentionStatisticsNonZeroCheck(Check):
+    """Instrumented tiers must have NON-ZERO attention statistics.
+
+    Rows can exist and be non-NULL yet still be all zeros, which is what
+    happened when tier 2 stored a zeros placeholder instead of its real
+    attention weights: every density, entropy and degree came out 0.00. A
+    presence check passes that; this asserts the values are actually
+    meaningful by requiring the mean density across each instrumented tier
+    to be strictly positive.
+    """
+    name = "instrumented tiers have non-zero attention statistics"
+
+    def run(self, db: QueryPort) -> CheckResult:
+        rows = db.rows(
+            "SELECT m.tier, AVG(d.density_head0), AVG(d.entropy_head0), "
+            "AVG(d.mean_degree_head0) "
+            "FROM daily_statistics d "
+            "JOIN attention_graph_meta m ON m.id = d.meta_id "
+            "GROUP BY m.tier ORDER BY m.tier"
+        )
+        findings = [
+            f"tier {t}: density={_f(dn)}, entropy={_f(en)}, mean_degree={_f(md)}"
+            for t, dn, en, md in rows
+        ]
+        by_tier = {t: (dn or 0) for t, dn, _, _ in rows}
+        dead = [t for t in INSTRUMENTED_TIERS if by_tier.get(t, 0) == 0]
+        ok = not dead
+        if dead:
+            detail = (f"tiers {dead} have ALL-ZERO attention density: weights were "
+                      f"not captured (placeholder stored instead of real attention)")
+        else:
+            detail = "all instrumented tiers have positive attention density"
+        return CheckResult(self.name, ok, detail, findings)
+
+
 class SweepResultsRecordedCheck(Check):
     """The hyperparameter and threshold sweeps recorded results with a winner."""
     name = "sweep_results recorded with winners"
@@ -249,6 +289,7 @@ def default_checks() -> list[Check]:
         SweepResultsRecordedCheck(),
         InstrumentedTiersHaveMetaCheck(),
         EdgesLinkToMetaCheck(),
+        AttentionStatisticsNonZeroCheck(),
         DailyStatisticsSchemaCheck(),
         DailyStatisticsPopulatedCheck(),
         DenseKeyPresentCheck(),

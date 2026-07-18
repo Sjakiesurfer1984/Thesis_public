@@ -1,0 +1,14 @@
+# Local plumbing test: the REAL survivor panel, capped to a handful of stocks
+# so it runs quickly on a CPU. This proves the parquet data path end to end
+# (adapter, permno->ticker mapping, baked-in data, config chain) before the
+# full GPU production run, without needing any GPU quota.
+#
+# max_stocks keeps the first 12 tickers alphabetically. Same file, same
+# adapter, same code path as production; only the universe size differs.
+
+type: parquet_panel
+panel_path: "data/ohlcv_survivors_2014_2024.parquet"
+constituents_path: "data/constituents.parquet"
+start_date: "2018-01-01"
+end_date: "2022-12-31"
+max_stocks: 12

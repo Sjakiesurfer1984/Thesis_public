@@ -18,6 +18,7 @@ _ATTENTION_GRAPH_SCHEMA = """
 CREATE TABLE IF NOT EXISTS attention_graph_meta (
     id              SERIAL PRIMARY KEY,
     tier            INTEGER NOT NULL,
+    job_type        TEXT NOT NULL DEFAULT 'walkforward',
     seed            INTEGER NOT NULL,
     checkpoint_idx  INTEGER NOT NULL,
     trading_day     DATE NOT NULL,
@@ -26,7 +27,7 @@ CREATE TABLE IF NOT EXISTS attention_graph_meta (
     regime          TEXT,
     dense_key       TEXT NOT NULL,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE (tier, seed, checkpoint_idx, trading_day)
+    UNIQUE (tier, job_type, seed, checkpoint_idx, trading_day)
 );
 CREATE INDEX IF NOT EXISTS idx_attn_meta_regime
     ON attention_graph_meta (regime);

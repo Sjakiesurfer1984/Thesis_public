@@ -94,7 +94,8 @@ class TemporalGraphAttention(nn.Module):
         time_enc: torch.Tensor,
         edge_index: torch.Tensor,
         num_stocks: int,
-    ) -> torch.Tensor:
+        return_attention: bool = False,
+    ) -> torch.Tensor | tuple[torch.Tensor, torch.Tensor]:
         """Compute temporal graph attention embeddings.
 
         Arguments
@@ -109,10 +110,17 @@ class TemporalGraphAttention(nn.Module):
             (neighbour), row 1 is target (the stock being embedded).
         num_stocks:
             Number of stocks N. Used to construct the dense attention matrix.
+        return_attention:
+            If True, also return the attention weight matrix (H, N, N) so it
+            can be captured for instrumentation. If False (default), return
+            only the embedding.
 
         Returns
         -------
-        Embedding tensor, shape (N, memory_dim). One embedding per stock.
+        If return_attention is False: embedding tensor, shape (N, memory_dim),
+        one embedding per stock.
+        If return_attention is True: a tuple (embedding, attn_weights), where
+        attn_weights has shape (H, N, N) and each row sums to 1.
         """
         N = num_stocks
         H = self.num_heads
@@ -134,7 +142,9 @@ class TemporalGraphAttention(nn.Module):
 
         scores = torch.bmm(Q_t, K_t.transpose(1, 2)) / self.scale  # (H, N, N)
 
-        # Build adjacency mask from edge_index: only allow attention to connected neighbours
+        # Build adjacency mask from edge_index: only allow attention to connected neighbours.
+        # edge_index includes self-loops (added in RollingCorrelationStrategy per thesis
+        # Section 3.2.4), so a stock can attend to itself and self_attn_head is non-zero.
         mask = torch.full((N, N), float("-inf"), device=memory.device)
         src, dst = edge_index[0], edge_index[1]
         mask[dst, src] = 0.0  # target attends to source (neighbour)
@@ -148,7 +158,10 @@ class TemporalGraphAttention(nn.Module):
         out = torch.bmm(attn_weights, V_t)  # (H, N, D)
         out = out.permute(1, 0, 2).contiguous().view(N, H * D)  # (N, H*D)
 
-        return self.W_O(out)  # (N, memory_dim)
+        embedding = self.W_O(out)  # (N, memory_dim)
+        if return_attention:
+            return embedding, attn_weights.detach()  # (N, memory_dim), (H, N, N)
+        return embedding
 
 
 class Tier2TGN(nn.Module):
@@ -307,11 +320,12 @@ class Tier2TGN(nn.Module):
         message = torch.cat([features, memory_before, time_enc], dim=-1)
         internals = self.memory_module.update(message, return_internals=True)
 
-        embedding = self.attention(
+        embedding, attn_weights = self.attention(
             memory=internals.updated_memory,
             time_enc=time_enc,
             edge_index=edge_index,
             num_stocks=N,
+            return_attention=True,
         )
 
         combined = torch.cat([internals.updated_memory, embedding], dim=-1)
@@ -325,6 +339,7 @@ class Tier2TGN(nn.Module):
             "update_gate": internals.update_gate,
             "reset_gate": internals.reset_gate,
             "attention_output": embedding.detach(),
+            "attention_weights": attn_weights,  # (H, N, N), rows sum to 1
             "input_features": features.detach(),
         }
 

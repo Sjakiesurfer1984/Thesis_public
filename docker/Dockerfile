@@ -22,6 +22,7 @@ RUN uv pip install --system torch_geometric
 COPY src/ /app/src/
 COPY scripts/ /app/scripts/
 COPY configs/ /app/configs/
+COPY data/ /app/data/
 
 # Bake the git commit SHA into the image at build time so artifact
 # metadata.json can record the exact code version even though the .git

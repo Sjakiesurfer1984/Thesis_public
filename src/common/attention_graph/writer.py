@@ -83,6 +83,7 @@ class InstrumentedWriter:
         seed: int,
         checkpoint_idx: int,
         prefix: str,
+        job_type: str = "walkforward",
         top_k: int = DEFAULT_TOP_K,
         batch_size: int = DEFAULT_BATCH_SIZE,
     ) -> None:
@@ -92,6 +93,7 @@ class InstrumentedWriter:
         self._tier = tier
         self._seed = seed
         self._checkpoint_idx = checkpoint_idx
+        self._job_type = job_type
         self._prefix = prefix
         self._top_k = top_k
         self._batch_size = batch_size
@@ -158,11 +160,11 @@ class InstrumentedWriter:
                 # Insert meta row
                 cur.execute(
                     """INSERT INTO attention_graph_meta
-                       (tier, seed, checkpoint_idx, trading_day, day_index, vix_close, regime, dense_key)
-                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                       ON CONFLICT (tier, seed, checkpoint_idx, trading_day) DO NOTHING
+                       (tier, job_type, seed, checkpoint_idx, trading_day, day_index, vix_close, regime, dense_key)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                       ON CONFLICT (tier, job_type, seed, checkpoint_idx, trading_day) DO NOTHING
                        RETURNING id""",
-                    (self._tier, self._seed, self._checkpoint_idx, capture.trading_day,
+                    (self._tier, self._job_type, self._seed, self._checkpoint_idx, capture.trading_day,
                      capture.day_index, capture.vix_close, capture.regime, dense_key),
                 )
                 row = cur.fetchone()

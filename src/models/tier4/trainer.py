@@ -111,7 +111,7 @@ class Tier4TransformerTrainer:
                 layer_attn_per_day.append([a.cpu().numpy() for a in layer_attn])
                 dates.append(str(day.date()) if hasattr(day, 'date') else str(day)[:10])
 
-        prefix = checkpoint_prefix(job.tier, job.seed, job.checkpoint_idx)
+        prefix = checkpoint_prefix(job.tier, job.seed, job.checkpoint_idx, job.job_type, job.hyperparams)
         Tier4AttentionTensorWriter(
             layer_attn_weights=layer_attn_per_day,
             dates=dates,

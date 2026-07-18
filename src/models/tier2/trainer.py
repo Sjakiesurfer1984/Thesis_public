@@ -145,8 +145,8 @@ class Tier2TGNTrainer:
             from src.common.training.artifact_persister import checkpoint_prefix as _cp
             writer = InstrumentedWriter(
                 storage=storage, db_conn=conn, tickers=data.tickers,
-                tier=job.tier, seed=job.seed, checkpoint_idx=job.checkpoint_idx,
-                prefix=_cp(job.tier, job.seed, job.checkpoint_idx),
+                tier=job.tier, seed=job.seed, checkpoint_idx=job.checkpoint_idx, job_type=job.job_type,
+                prefix=_cp(job.tier, job.seed, job.checkpoint_idx, job.job_type, job.hyperparams),
                 top_k=10, batch_size=50,
             )
 
@@ -165,7 +165,7 @@ class Tier2TGNTrainer:
                     writer.record(DayCapture(
                         trading_day=day.date(), day_index=j,
                         vix_close=None, regime=None,
-                        attention_weights=np.zeros((4, N, N), dtype=np.float16),
+                        attention_weights=out["attention_weights"].cpu().numpy().astype(np.float16),
                         attention_logits=np.zeros((4, N, N), dtype=np.float16),
                         attention_output=out["attention_output"].cpu().numpy().astype(np.float16),
                         memory_before=out["memory_before"].cpu().numpy().astype(np.float16),

@@ -162,10 +162,13 @@ class Tier2TGNTrainer:
                     x, y = data.day_tensor(day)
                     t = float(len(data.train_days) + j) / data.total_days
                     out = model.forward_instrumented(x, edge_index, time_step=t)
+                    _aw = np.ascontiguousarray(
+                        out["attention_weights"].cpu().numpy(), dtype=np.float16
+                    ).copy()
                     writer.record(DayCapture(
                         trading_day=day.date(), day_index=j,
                         vix_close=None, regime=None,
-                        attention_weights=out["attention_weights"].cpu().numpy().astype(np.float16),
+                        attention_weights=_aw,
                         attention_logits=np.zeros((4, N, N), dtype=np.float16),
                         attention_output=out["attention_output"].cpu().numpy().astype(np.float16),
                         memory_before=out["memory_before"].cpu().numpy().astype(np.float16),
@@ -181,7 +184,9 @@ class Tier2TGNTrainer:
             conn.close()
             logger.info("[tier2] instrumented capture complete")
         except Exception as exc:
+            import traceback
             logger.warning("[tier2] instrumented capture failed (non-fatal): %s", exc)
+            logger.warning("[tier2] full traceback:\n%s", traceback.format_exc())
 
 
 

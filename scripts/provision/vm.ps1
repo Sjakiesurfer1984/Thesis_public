@@ -74,6 +74,10 @@ function New-StartupScript {
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add('#!/bin/bash')
     $lines.Add('set -e')
+    $lines.Add('# Trace every command to a persistent log so a startup failure shows the')
+    $lines.Add('# exact command that failed (the CSE only surfaces a truncated exit code).')
+    $lines.Add('exec > >(tee -a /var/log/startup.log) 2>&1')
+    $lines.Add('set -x')
     $lines.Add('# Docker from Ubuntu apt repo, not get.docker.com (GPG failures on Azure Ubuntu at boot).')
     $lines.Add('apt-get update')
     $lines.Add('DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io')
@@ -81,19 +85,32 @@ function New-StartupScript {
     $lines.Add("usermod -aG docker $($Config.VMs.AdminUser)")
 
     if ($gpu) {
-        $lines.Add('# NVIDIA container toolkit for GPU passthrough.')
-        $lines.Add('# Current install method (the old nvidia-docker/$distribution path is')
-        $lines.Add('# deprecated and resolved to ubuntu18.04, causing the install to fail).')
+        $lines.Add('# NVIDIA container toolkit repo + install. Do the APT work here,')
+        $lines.Add('# but defer "nvidia-ctk runtime configure" + docker restart until')
+        $lines.Add('# AFTER the Azure CLI apt install below -- restarting docker mid-script')
+        $lines.Add('# was leaving apt/dpkg in a state that broke the subsequent az install,')
+        $lines.Add('# so az was missing and "az login" died with exit 127.')
         $lines.Add('curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg')
         $lines.Add('curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed "s#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g" | tee /etc/apt/sources.list.d/nvidia-container-toolkit.list')
         $lines.Add('apt-get update')
         $lines.Add('DEBIAN_FRONTEND=noninteractive apt-get install -y nvidia-container-toolkit')
-        $lines.Add('# register the nvidia runtime with Docker and restart so --gpus works')
-        $lines.Add('nvidia-ctk runtime configure --runtime=docker')
-        $lines.Add('systemctl restart docker')
+        $lines.Add('command -v nvidia-ctk >/dev/null 2>&1 || { echo "nvidia-ctk missing after install" >&2; exit 1; }')
     }
 
+    # Azure CLI install happens BEFORE any docker restart, so its apt operations
+    # run against a clean dpkg state.
     $lines.Add('curl -sL https://aka.ms/InstallAzureCLIDeb | bash')
+    $lines.Add('command -v az >/dev/null 2>&1 || { echo "az missing after install" >&2; exit 1; }')
+
+    if ($gpu) {
+        $lines.Add('# Now configure the nvidia runtime and restart docker -- last, so the')
+        $lines.Add('# restart cannot disturb the apt installs above.')
+        $lines.Add('nvidia-ctk runtime configure --runtime=docker')
+        $lines.Add('systemctl restart docker || true')
+        $lines.Add('sleep 5')
+        $lines.Add('systemctl is-active --quiet docker || systemctl start docker')
+    }
+
     $lines.Add('az login --identity')
     $lines.Add("az acr login --name $registryName")
     $lines.Add("docker pull $imageTag")

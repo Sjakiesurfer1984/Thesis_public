@@ -92,9 +92,9 @@ environments:
     container_suffix: "-test"
     vm:
       count: 1
-      size: "Standard_B2s"
+      size: "Standard_NC4as_T4_v3"
       image: "Ubuntu2204"
-      gpu: false
+      gpu: true
     wandb_mode: "disabled"
 
   # ---------------------------------------------------------------------------

@@ -78,6 +78,12 @@ class Tier1GCNTrainer:
             dropout=float(hp["dropout"]),
         )
         optimizer = Adam(model.parameters(), lr=float(hp["learning_rate"]))
+        # The frozen graph is built from pandas/numpy and therefore lands on
+        # CPU. Move it to the training device so it matches the model and the
+        # per-day batches (which day_tensor now creates on data.device). Kept
+        # as a plain attribute move rather than rebuilding, so the graph stays
+        # frozen and identical across checkpoints.
+        self._edge_index = self._edge_index.to(data.device)
         return model, optimizer
 
     def train_epoch(
@@ -120,8 +126,8 @@ class Tier1GCNTrainer:
             for day in data.val_days:
                 x, y = data.day_tensor(day)
                 pred = model(x, self._edge_index)
-                all_preds.append(pred.numpy())
-                all_targets.append(y.numpy())
+                all_preds.append(pred.cpu().numpy())
+                all_targets.append(y.cpu().numpy())
         return np.concatenate(all_preds), np.concatenate(all_targets)
 
     def post_hook(

@@ -168,12 +168,45 @@ def run_training(
     )
 
     # ================================================================
+    # Resolve the compute device (GPU/CPU)
+    # ================================================================
+    #
+    # context.device is "cuda" in production and "cpu" locally. Fall back
+    # to cpu if cuda was requested but is not actually visible, so a
+    # misconfigured host degrades to a slow-but-correct run rather than
+    # crashing. The chosen device is:
+    #   1. stamped onto `data` so day_tensor() creates every batch there;
+    #   2. applied to the model below via model.to(device).
+    # Every tier's model uses `features.device` internally, so once the
+    # input batch and the model are on the GPU, all intermediate tensors
+    # follow automatically -- no per-trainer device code is needed.
+    cuda_requested = str(context.device).startswith("cuda")
+    cuda_available = torch.cuda.is_available()
+    device = torch.device("cuda" if (cuda_requested and cuda_available) else "cpu")
+    if cuda_requested and not cuda_available:
+        logger.warning(
+            "[tier%d] device=cuda requested but torch.cuda.is_available()=False; "
+            "falling back to CPU. Training will be slow. Check the container was "
+            "started with --gpus all on a GPU host.",
+            job.tier,
+        )
+    logger.info(
+        "[tier%d] training on device=%s (cuda_available=%s, cuda_requested=%s)",
+        job.tier,
+        device,
+        cuda_available,
+        cuda_requested,
+    )
+    data.device = str(device)
+
+    # ================================================================
     # 4. Build the model
     # ================================================================
     #
     # Architecture construction is delegated to the TierTrainer,
     # allowing each tier to define its own implementation.
     model, optimizer = trainer.build(hp, data)
+    model = model.to(device)
 
     # ================================================================
     # 5. Execute the training loop

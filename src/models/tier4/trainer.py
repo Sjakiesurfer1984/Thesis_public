@@ -72,8 +72,8 @@ class Tier4TransformerTrainer:
             for day in data.val_days:
                 x, y = data.day_tensor(day)
                 pred = model(x)
-                all_preds.append(pred.numpy())
-                all_targets.append(y.numpy())
+                all_preds.append(pred.cpu().numpy())
+                all_targets.append(y.cpu().numpy())
         return np.concatenate(all_preds), np.concatenate(all_targets)
 
     def post_hook(

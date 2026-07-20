@@ -91,8 +91,8 @@ class Tier3LatentTGNTrainer:
             for j, day in enumerate(data.val_days):
                 x, y = data.day_tensor(day)
                 pred = model(x, time_step=float(len(data.train_days) + j) / data.total_days)
-                all_preds.append(pred.numpy())
-                all_targets.append(y.numpy())
+                all_preds.append(pred.cpu().numpy())
+                all_targets.append(y.cpu().numpy())
         return np.concatenate(all_preds), np.concatenate(all_targets)
 
     def post_hook(
@@ -139,7 +139,7 @@ class Tier3LatentTGNTrainer:
                         reset_gate=out.reset_gate.cpu().numpy().astype(np.float16),
                         input_features=out.input_features.cpu().numpy().astype(np.float32),
                         predictions=out.predictions.cpu().numpy().astype(np.float32),
-                        targets=y.numpy().astype(np.float32),
+                        targets=y.cpu().numpy().astype(np.float32),
                     ))
 
             writer.flush()

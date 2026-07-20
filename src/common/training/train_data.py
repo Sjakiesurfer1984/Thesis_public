@@ -63,6 +63,11 @@ class TrainValData:
     initial_train_days: (
         pd.Index
     )  # locked train_start..train_end window minus buffer; Tier 1 graph only
+    device: str = "cpu"  # set by the orchestrator; batches are created here on
+    #                      this device so every tier trains on the GPU without
+    #                      any per-trainer .to() calls. Defaults to cpu so local
+    #                      runs, tests, and anything constructing this directly
+    #                      keep working unchanged.
 
     def day_tensor(self, day) -> tuple[torch.Tensor, torch.Tensor]:
         """Convert one trading day into (features, targets) tensors.
@@ -80,10 +85,12 @@ class TrainValData:
                 ]
             ),
             dtype=torch.float32,
+            device=self.device,
         )
         y = torch.tensor(
             np.stack([self.per_ticker[t].loc[day, "target"] for t in self.tickers]),
             dtype=torch.float32,
+            device=self.device,
         )
         return x, y
 

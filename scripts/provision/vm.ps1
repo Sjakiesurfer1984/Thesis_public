@@ -246,7 +246,19 @@ function New-WorkerFleet {
     # --expose-token returns a refresh token that `docker login` accepts with
     # the well-known null-GUID username.
     Write-Host "Minting ACR pull token for the workers..." -ForegroundColor Yellow
-    $acrToken = az acr login --name $Config.Registry.Name --expose-token --query accessToken -o tsv
+    # az acr login resolves the registry using the CLI's configured default
+    # resource group if one is set (e.g. a leftover from another project),
+    # which breaks with ResourceGroupNotFound on this subscription. az does
+    # not accept --resource-group on this command, but it honours the
+    # AZURE_DEFAULTS_GROUP environment variable, which overrides the config
+    # file. Pin it to our group for this call, then restore.
+    $prevDefaultsGroup = $env:AZURE_DEFAULTS_GROUP
+    $env:AZURE_DEFAULTS_GROUP = $Config.ResourceGroup.Name
+    try {
+        $acrToken = az acr login --name $Config.Registry.Name --expose-token --query accessToken -o tsv
+    } finally {
+        $env:AZURE_DEFAULTS_GROUP = $prevDefaultsGroup
+    }
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($acrToken)) {
         throw "Failed to mint ACR access token for worker image pull."
     }

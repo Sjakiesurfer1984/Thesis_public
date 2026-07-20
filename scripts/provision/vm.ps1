@@ -59,8 +59,18 @@ function New-StartupScript {
         $wandbEnv = " -e WANDB_API_KEY=`"$($exp.WandbApiKey)`" -e WANDB_MODE=`"online`""
     }
 
+    # IMPORTANT: run detached (-d). The customScript extension waits for the
+    # startup script to exit before it reports success, and the Azure guest
+    # agent processes extensions sequentially. If the container ran in the
+    # foreground, the extension would block for the ENTIRE multi-day run: the
+    # deploy would hang on "Creating worker 1..." and any run-command would
+    # queue behind the still-"running" extension and never execute. Detached,
+    # the script exits in seconds, the extension reports Succeeded, the deploy
+    # returns, and the container keeps running the experiment in the
+    # background. Logs are retrievable with `docker logs thesis-worker`, and a
+    # follower also tees them to /var/log/experiment.log for convenience.
     $dockerRun = (
-        "docker run --rm$gpuFlag" +
+        "docker run -d --rm --name thesis-worker$gpuFlag" +
         " -e MANIFEST_DB_DSN=`"$DbDsn`"" +
         " -e STORAGE_ENDPOINT_URL=`"$endpointUrl`"" +
         " -e STORAGE_ACCESS_KEY=`"$storageAccount`"" +
@@ -74,8 +84,7 @@ function New-StartupScript {
         " --threshold $($exp.ExperimentConfigs.Threshold)" +
         " --walkforward $($exp.ExperimentConfigs.Walkforward)" +
         " --data-source $($exp.DataSource)" +
-        " --expected-checkpoints $($exp.ExpectedCheckpoints)" +
-        ' > /var/log/experiment.log 2>&1'
+        " --expected-checkpoints $($exp.ExpectedCheckpoints)"
     )
 
     # ACR pull auth: use the deploy-time token via `docker login`, NOT the az
@@ -119,6 +128,11 @@ function New-StartupScript {
     $lines.Add("echo `"$AcrToken`" | docker login $registryServer --username $acrTokenUser --password-stdin")
     $lines.Add("docker pull $imageTag")
     $lines.Add($dockerRun)
+    # Tee the detached container's logs to a file for convenient tailing.
+    # Backgrounded so it never blocks the script exit.
+    $lines.Add('sleep 3')
+    $lines.Add('nohup docker logs -f thesis-worker > /var/log/experiment.log 2>&1 &')
+    $lines.Add('echo "container launched detached; startup script complete"')
 
     return ($lines -join "`n")
 }

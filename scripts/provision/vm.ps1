@@ -31,10 +31,11 @@ function New-StartupScript {
     backslash continuations: those kept getting corrupted by editors and
     zip round-trips. Single lines cannot be corrupted that way.
     #>
-    param($Config, [string]$DbDsn, [string]$StorageKey)
+    param($Config, [string]$DbDsn, [string]$StorageKey, [string]$AcrToken)
 
     $registryName   = $Config.Registry.Name
-    $imageTag       = "$registryName.azurecr.io/$($Config.Image.Tag)"
+    $registryServer = "$registryName.azurecr.io"
+    $imageTag       = "$registryServer/$($Config.Image.Tag)"
     $storageAccount = $Config.Storage.AccountName
     $endpointUrl    = "https://$storageAccount.blob.core.windows.net"
     $exp            = $Config.Experiment
@@ -71,39 +72,45 @@ function New-StartupScript {
         ' > /var/log/experiment.log 2>&1'
     )
 
+    # ACR pull auth: use the deploy-time token via `docker login`, NOT the az
+    # CLI on the VM. This is the Microsoft-recommended pattern for the driver-
+    # extension/HPC-image container-toolkit gap: the image provides the driver +
+    # CUDA + container toolkit + docker + az-free auth. The startup script never
+    # runs apt (no docker install on GPU, no az install ever), so it cannot race
+    # the HPC image's own boot-time apt for the dpkg lock. The token is minted on
+    # the deploy machine (where az already runs) with `az acr login --expose-token`
+    # and uses the well-known null GUID username that ACR token auth expects.
+    $acrTokenUser = "00000000-0000-0000-0000-000000000000"
+
     $lines = [System.Collections.Generic.List[string]]::new()
     $lines.Add('#!/bin/bash')
     $lines.Add('set -e')
     $lines.Add('exec > >(tee -a /var/log/startup.log) 2>&1')
     $lines.Add('set -x')
-    $lines.Add('# Bounded wait for any boot-time apt/dpkg to release its lock. Caps at')
-    $lines.Add('# ~4 min so it can never deadlock the startup. Uses flock-style probing')
-    $lines.Add('# via lsof of the lock file (fuser may be absent on minimal images).')
-    $lines.Add('apt_ready() { ! (lsof /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || lsof /var/lib/apt/lists/lock >/dev/null 2>&1); }')
-    $lines.Add('for i in $(seq 1 24); do apt_ready && break; echo "apt busy, wait $i/24"; sleep 10; done')
     if ($gpu) {
-        $lines.Add('# ubuntu-hpc image ships with Docker + NVIDIA driver + CUDA + toolkit.')
-        $lines.Add('# Do NOT install docker (breaks the pre-installed one). Just make sure')
-        $lines.Add('# it is running and wired to the nvidia runtime.')
+        $lines.Add('# ubuntu-hpc image ships Docker + NVIDIA driver + CUDA + container')
+        $lines.Add('# toolkit pre-installed. No apt, no az, no driver install: just make')
+        $lines.Add('# sure docker is up and wired to the nvidia runtime. Because nothing')
+        $lines.Add('# here touches apt, it cannot race the image boot-time apt lock.')
         $lines.Add('systemctl start docker || true')
         $lines.Add('nvidia-ctk runtime configure --runtime=docker >/dev/null 2>&1 || true')
         $lines.Add('systemctl restart docker || true')
         $lines.Add('sleep 5')
         $lines.Add("usermod -aG docker $($Config.VMs.AdminUser) || true")
     } else {
-        $lines.Add('# Plain CPU image: install docker from the ubuntu repo.')
-        $lines.Add('apt-get update')
-        $lines.Add('DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io')
+        $lines.Add('# Plain Ubuntu CPU image (smoke test): install docker from the ubuntu')
+        $lines.Add('# repo. This is the only apt call in the whole script and only runs on')
+        $lines.Add('# the plain image, which has no competing boot-time apt jobs. Bounded')
+        $lines.Add('# wait guards the dpkg lock just in case.')
+        $lines.Add('wait_apt() { for i in $(seq 1 30); do if ! lsof /var/lib/dpkg/lock-frontend >/dev/null 2>&1; then return 0; fi; echo "apt lock held $i/30"; sleep 10; done; return 0; }')
+        $lines.Add('wait_apt; apt-get update')
+        $lines.Add('wait_apt; DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io')
         $lines.Add('systemctl enable --now docker')
         $lines.Add("usermod -aG docker $($Config.VMs.AdminUser)")
     }
 
-    # Azure CLI install.
-    $lines.Add('curl -sL https://aka.ms/InstallAzureCLIDeb | bash')
-    $lines.Add('command -v az >/dev/null 2>&1 || { echo "az missing after install" >&2; exit 1; }')
-
-    $lines.Add('az login --identity')
-    $lines.Add("az acr login --name $registryName")
+    # ACR login with the deploy-time token, then pull and run. No az on the VM.
+    $lines.Add("echo `"$AcrToken`" | docker login $registryServer --username $acrTokenUser --password-stdin")
     $lines.Add("docker pull $imageTag")
     $lines.Add($dockerRun)
 
@@ -188,8 +195,9 @@ function New-WorkerVM {
 
     Write-Host "Installing Custom Script Extension on $VmName..." -ForegroundColor Yellow
     Write-Host "  The extension takes 1-3 minutes to install. After that the startup" -ForegroundColor Gray
-    Write-Host "  script installs Docker, pulls the image, and starts the experiment," -ForegroundColor Gray
-    Write-Host "  another 5-10 minutes before the first log flush reaches Blob Storage." -ForegroundColor Gray
+    Write-Host "  script logs into the registry, pulls the image, and starts the" -ForegroundColor Gray
+    Write-Host "  experiment, another 5-10 minutes before the first log flush reaches" -ForegroundColor Gray
+    Write-Host "  Blob Storage." -ForegroundColor Gray
 
     $raw          = [System.IO.File]::ReadAllText($StartupScriptPath, [System.Text.Encoding]::UTF8)
     $lf           = $raw -replace "`r`n", "`n"
@@ -226,7 +234,18 @@ function New-WorkerVM {
 function New-WorkerFleet {
     param($Config, [string]$DbDsn, [string]$StorageKey)
 
-    $startupScript = New-StartupScript -Config $Config -DbDsn $DbDsn -StorageKey $StorageKey
+    # Mint a short-lived ACR pull token on the DEPLOY machine (where az runs),
+    # so the VMs never need the az CLI to authenticate the image pull. This is
+    # what lets the GPU startup script be completely apt-free and az-free.
+    # --expose-token returns a refresh token that `docker login` accepts with
+    # the well-known null-GUID username.
+    Write-Host "Minting ACR pull token for the workers..." -ForegroundColor Yellow
+    $acrToken = az acr login --name $Config.Registry.Name --expose-token --query accessToken -o tsv
+    if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($acrToken)) {
+        throw "Failed to mint ACR access token for worker image pull."
+    }
+
+    $startupScript = New-StartupScript -Config $Config -DbDsn $DbDsn -StorageKey $StorageKey -AcrToken $acrToken
     $scriptPath    = Join-Path $ProvisionRepoRoot "scripts\vm_startup.sh"
     $startupScript | Out-File -FilePath $scriptPath -Encoding utf8
 

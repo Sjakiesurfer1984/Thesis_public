@@ -78,10 +78,14 @@ function New-StartupScript {
     $lines.Add('# exact command that failed (the CSE only surfaces a truncated exit code).')
     $lines.Add('exec > >(tee -a /var/log/startup.log) 2>&1')
     $lines.Add('set -x')
-    $lines.Add('# Docker from Ubuntu apt repo, not get.docker.com (GPG failures on Azure Ubuntu at boot).')
-    $lines.Add('apt-get update')
-    $lines.Add('DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io')
-    $lines.Add('systemctl enable --now docker')
+    $lines.Add('# Docker: the ubuntu-hpc image already ships with Docker. Installing')
+    $lines.Add('# docker.io on top of it breaks the docker service, so only install if')
+    $lines.Add('# docker is genuinely missing (i.e. on the plain Ubuntu CPU image).')
+    $lines.Add('if ! command -v docker >/dev/null 2>&1; then')
+    $lines.Add('  apt-get update')
+    $lines.Add('  DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io')
+    $lines.Add('fi')
+    $lines.Add('systemctl enable --now docker || systemctl start docker || true')
     $lines.Add("usermod -aG docker $($Config.VMs.AdminUser)")
 
     if ($gpu) {

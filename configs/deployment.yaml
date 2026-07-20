@@ -92,9 +92,9 @@ environments:
     container_suffix: "-test"
     vm:
       count: 1
-      size: "Standard_NC4as_T4_v3"
+      size: "Standard_D2s_v4"
       image: "Ubuntu2204"
-      gpu: true
+      gpu: false
     wandb_mode: "disabled"
 
   # ---------------------------------------------------------------------------
@@ -122,6 +122,6 @@ environments:
     vm:
       count: 3
       size: "Standard_NC4as_T4_v3"
-      image: "Ubuntu2204"
+      image: "microsoft-dsvm:ubuntu-hpc:2204:latest"
       gpu: true
     wandb_mode: "online"

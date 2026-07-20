@@ -85,11 +85,9 @@ function New-StartupScript {
     $lines.Add("usermod -aG docker $($Config.VMs.AdminUser)")
 
     if ($gpu) {
-        $lines.Add('# NVIDIA container toolkit repo + install. Do the APT work here,')
-        $lines.Add('# but defer "nvidia-ctk runtime configure" + docker restart until')
-        $lines.Add('# AFTER the Azure CLI apt install below -- restarting docker mid-script')
-        $lines.Add('# was leaving apt/dpkg in a state that broke the subsequent az install,')
-        $lines.Add('# so az was missing and "az login" died with exit 127.')
+        $lines.Add('# NVIDIA driver is installed by the NvidiaGpuDriverLinux Azure extension')
+        $lines.Add('# which runs BEFORE this script. Here we only add the container toolkit')
+        $lines.Add('# that lets Docker hand the already-present driver to containers.')
         $lines.Add('curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg')
         $lines.Add('curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed "s#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g" | tee /etc/apt/sources.list.d/nvidia-container-toolkit.list')
         $lines.Add('apt-get update')
@@ -211,6 +209,21 @@ function New-WorkerVM {
 
     $settingsPath = Join-Path $env:TEMP "customscript-settings.json"
     $settingsJson | Set-Content -Path $settingsPath -Encoding UTF8
+
+    if ($Config.VMs.Gpu) {
+        Write-Host "  Installing NVIDIA GPU driver extension on $VmName (required before --gpus all works)..." -ForegroundColor Gray
+        az vm extension set `
+            --resource-group $Config.ResourceGroup.Name `
+            --vm-name        $VmName `
+            --name           NvidiaGpuDriverLinux `
+            --publisher      Microsoft.HpcCompute `
+            --version        1.9 `
+            --settings       '{}'
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to install NVIDIA GPU driver extension."
+        }
+    }
 
     az vm extension set `
         --resource-group $Config.ResourceGroup.Name `

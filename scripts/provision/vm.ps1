@@ -85,29 +85,19 @@ function New-StartupScript {
     $lines.Add("usermod -aG docker $($Config.VMs.AdminUser)")
 
     if ($gpu) {
-        $lines.Add('# NVIDIA driver is installed by the NvidiaGpuDriverLinux Azure extension')
-        $lines.Add('# which runs BEFORE this script. Here we only add the container toolkit')
-        $lines.Add('# that lets Docker hand the already-present driver to containers.')
-        $lines.Add('curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey | gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg')
-        $lines.Add('curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list | sed "s#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g" | tee /etc/apt/sources.list.d/nvidia-container-toolkit.list')
-        $lines.Add('apt-get update')
-        $lines.Add('DEBIAN_FRONTEND=noninteractive apt-get install -y nvidia-container-toolkit')
-        $lines.Add('command -v nvidia-ctk >/dev/null 2>&1 || { echo "nvidia-ctk missing after install" >&2; exit 1; }')
-    }
-
-    # Azure CLI install happens BEFORE any docker restart, so its apt operations
-    # run against a clean dpkg state.
-    $lines.Add('curl -sL https://aka.ms/InstallAzureCLIDeb | bash')
-    $lines.Add('command -v az >/dev/null 2>&1 || { echo "az missing after install" >&2; exit 1; }')
-
-    if ($gpu) {
-        $lines.Add('# Now configure the nvidia runtime and restart docker -- last, so the')
-        $lines.Add('# restart cannot disturb the apt installs above.')
-        $lines.Add('nvidia-ctk runtime configure --runtime=docker')
+        $lines.Add('# Using the microsoft-dsvm:ubuntu-hpc image, which ships with the NVIDIA')
+        $lines.Add('# driver, CUDA, and the container toolkit already installed. No driver')
+        $lines.Add('# install needed. Just ensure the docker runtime is wired to nvidia')
+        $lines.Add('# (idempotent -- harmless if the image already did it).')
+        $lines.Add('nvidia-ctk runtime configure --runtime=docker || true')
         $lines.Add('systemctl restart docker || true')
         $lines.Add('sleep 5')
         $lines.Add('systemctl is-active --quiet docker || systemctl start docker')
     }
+
+    # Azure CLI install.
+    $lines.Add('curl -sL https://aka.ms/InstallAzureCLIDeb | bash')
+    $lines.Add('command -v az >/dev/null 2>&1 || { echo "az missing after install" >&2; exit 1; }')
 
     $lines.Add('az login --identity')
     $lines.Add("az acr login --name $registryName")
@@ -210,20 +200,9 @@ function New-WorkerVM {
     $settingsPath = Join-Path $env:TEMP "customscript-settings.json"
     $settingsJson | Set-Content -Path $settingsPath -Encoding UTF8
 
-    if ($Config.VMs.Gpu) {
-        Write-Host "  Installing NVIDIA GPU driver extension on $VmName (required before --gpus all works)..." -ForegroundColor Gray
-        az vm extension set `
-            --resource-group $Config.ResourceGroup.Name `
-            --vm-name        $VmName `
-            --name           NvidiaGpuDriverLinux `
-            --publisher      Microsoft.HpcCompute `
-            --version        1.9 `
-            --settings       '{}'
-
-        if ($LASTEXITCODE -ne 0) {
-            throw "Failed to install NVIDIA GPU driver extension."
-        }
-    }
+    # No NVIDIA driver extension: the microsoft-dsvm:ubuntu-hpc image already
+    # ships with the driver + CUDA + container toolkit. Installing the driver
+    # extension on top of that image caused a long hang, so it is removed.
 
     az vm extension set `
         --resource-group $Config.ResourceGroup.Name `

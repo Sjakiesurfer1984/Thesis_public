@@ -122,6 +122,6 @@ environments:
     vm:
       count: 3
       size: "Standard_NC4as_T4_v3"
-      image: "Ubuntu2204"
+      image: "microsoft-dsvm:ubuntu-hpc:2204:latest"
       gpu: true
     wandb_mode: "online"

@@ -156,12 +156,12 @@ Push-Location $ProvisionRepoRoot
 try {
     New-ResourceGroup      -Config $Config
     New-ContainerRegistry  -Config $Config
-    Publish-DockerImage    -Config $Config
+    $imageRef = Publish-DockerImage -Config $Config
 
     $dbDsn      = New-DatabaseServer -Config $Config
     $storageKey = New-StorageAccount -Config $Config
 
-    New-WorkerFleet -Config $Config -DbDsn $dbDsn -StorageKey $storageKey
+    New-WorkerFleet -Config $Config -DbDsn $dbDsn -StorageKey $storageKey -ImageRef $imageRef
 
     Write-Host ""
     Write-Host "=== DEPLOYMENT COMPLETE ($Environment) ===" -ForegroundColor Green

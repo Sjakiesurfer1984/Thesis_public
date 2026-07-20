@@ -31,11 +31,17 @@ function New-StartupScript {
     backslash continuations: those kept getting corrupted by editors and
     zip round-trips. Single lines cannot be corrupted that way.
     #>
-    param($Config, [string]$DbDsn, [string]$StorageKey, [string]$AcrToken)
+    param($Config, [string]$DbDsn, [string]$StorageKey, [string]$AcrToken, [string]$ImageRef)
 
     $registryName   = $Config.Registry.Name
     $registryServer = "$registryName.azurecr.io"
-    $imageTag       = "$registryServer/$($Config.Image.Tag)"
+    # Pull the immutable hash-pinned tag from the build step so the running
+    # container is provably THIS deploy's code. Fall back to :latest only if
+    # no ref was supplied (should not happen via deploy.ps1).
+    $imageTag = $ImageRef
+    if ([string]::IsNullOrWhiteSpace($imageTag)) {
+        $imageTag = "$registryServer/$($Config.Image.Tag)"
+    }
     $storageAccount = $Config.Storage.AccountName
     $endpointUrl    = "https://$storageAccount.blob.core.windows.net"
     $exp            = $Config.Experiment
@@ -232,7 +238,7 @@ function New-WorkerVM {
 
 
 function New-WorkerFleet {
-    param($Config, [string]$DbDsn, [string]$StorageKey)
+    param($Config, [string]$DbDsn, [string]$StorageKey, [string]$ImageRef)
 
     # Mint a short-lived ACR pull token on the DEPLOY machine (where az runs),
     # so the VMs never need the az CLI to authenticate the image pull. This is
@@ -245,7 +251,7 @@ function New-WorkerFleet {
         throw "Failed to mint ACR access token for worker image pull."
     }
 
-    $startupScript = New-StartupScript -Config $Config -DbDsn $DbDsn -StorageKey $StorageKey -AcrToken $acrToken
+    $startupScript = New-StartupScript -Config $Config -DbDsn $DbDsn -StorageKey $StorageKey -AcrToken $acrToken -ImageRef $ImageRef
     $scriptPath    = Join-Path $ProvisionRepoRoot "scripts\vm_startup.sh"
     $startupScript | Out-File -FilePath $scriptPath -Encoding utf8
 

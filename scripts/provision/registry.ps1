@@ -79,38 +79,61 @@ function Publish-DockerImage {
     } catch {
         $gitHash = ""
     }
+    $isDirty = $false
     if ([string]::IsNullOrWhiteSpace($gitHash)) {
         $gitHash = "unknown"
         Write-Host "  git hash: not available (not a git repo or git not in PATH)" -ForegroundColor Gray
     } else {
-        # Uncommitted changes make the hash misleading: the artifacts would
-        # claim to come from a commit whose code differs from what actually
-        # ran. Mark it -dirty so it can never silently enter thesis results.
-        $dirty = (& git -C $ProvisionRepoRoot status --porcelain 2>$null)
+        # Uncommitted changes to TRACKED files make the hash misleading: the
+        # artifacts would claim to come from a commit whose code differs from
+        # what actually ran. Untracked scratch files are ignored.
+        $dirty = (& git -C $ProvisionRepoRoot status --porcelain --untracked-files=no 2>$null)
         if (-not [string]::IsNullOrWhiteSpace(($dirty -join ""))) {
+            $isDirty = $true
             $gitHash = "$gitHash-dirty"
             Write-Host "  git hash: $gitHash" -ForegroundColor Yellow
-            Write-Host "  WARNING: uncommitted changes. Commit and push before a run that matters." -ForegroundColor Yellow
         } else {
             Write-Host "  git hash: $gitHash" -ForegroundColor Gray
         }
     }
 
+    # PRODUCTION GATE: a GPU (production) run must be built from a clean,
+    # known commit, or the 2-day run's provenance is worthless. Fail loudly
+    # here, before any Azure resources are touched, not 40 hours in.
+    if ($Config.VMs.Gpu -and ($isDirty -or $gitHash -eq "unknown")) {
+        throw ("Production build refused: git state is '$gitHash'. " +
+               "Commit and push your changes, then redeploy. Every artifact " +
+               "records this hash and it must point at real, pushed code.")
+    }
+
+    # Immutable, hash-pinned tag alongside the moving :latest tag. The VMs
+    # pull the hash tag, so the running container is provably this build:
+    # one tag, one image, no :latest ambiguity, no stale-pull race.
+    $repoName  = ($Config.Image.Tag -split ":")[0]
+    $shortHash = if ($gitHash -eq "unknown") { "unknown" } else { $gitHash.Substring(0, 12) }
+    $hashTag   = "$($Config.Registry.Name).azurecr.io/${repoName}:$shortHash"
+
     docker build --progress=plain `
         -t $fullTag `
+        -t $hashTag `
         -f $dockerfile `
         --build-arg GIT_HASH=$gitHash `
-        $ProvisionRepoRoot
+        $ProvisionRepoRoot | Out-Host
 
     if ($LASTEXITCODE -ne 0) {
         throw "Docker build failed."
     }
 
-    docker push $fullTag
-
+    docker push $hashTag | Out-Host
     if ($LASTEXITCODE -ne 0) {
-        throw "Docker push failed."
+        throw "Docker push ($hashTag) failed."
+    }
+    docker push $fullTag | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "Docker push ($fullTag) failed."
     }
 
     Write-Host "Docker image published (git=$gitHash)." -ForegroundColor Green
+    Write-Host "  workers will pull the hash-pinned tag: $hashTag" -ForegroundColor Gray
+    return $hashTag
 }

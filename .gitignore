@@ -23,3 +23,11 @@ run.log
 # OS noise
 .DS_Store
 Thumbs.db
+
+azure_results_full/
+azure_results/
+*.dump
+
+azure_results_full/
+azure_results/
+*.dump

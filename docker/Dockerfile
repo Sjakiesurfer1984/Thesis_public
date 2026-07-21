@@ -16,7 +16,7 @@ RUN uv sync --frozen --no-dev
 # it gets wiped out. CPU build by default; for a GPU run change the
 # --index-url to https://download.pytorch.org/whl/cu121. Nothing else in
 # this Dockerfile or the application code needs to change.
-RUN uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
+RUN uv pip install --system torch --index-url https://download.pytorch.org/whl/cu121
 RUN uv pip install --system torch_geometric
 
 COPY src/ /app/src/

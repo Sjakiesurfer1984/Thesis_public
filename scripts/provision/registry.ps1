@@ -113,27 +113,33 @@ function Publish-DockerImage {
     $shortHash = if ($gitHash -eq "unknown") { "unknown" } else { $gitHash.Substring(0, 12) }
     $hashTag   = "$($Config.Registry.Name).azurecr.io/${repoName}:$shortHash"
 
-    docker build --progress=plain `
-        -t $fullTag `
-        -t $hashTag `
-        -f $dockerfile `
+    # Build on Azure with `az acr build`, NOT locally. The CUDA torch image is
+    # ~7-8 GB; exporting and pushing it from a laptop saturates local disk and
+    # crashes Docker Desktop. az acr build uploads only the source context
+    # (tens of MB) and performs the build + push on ACR's own infrastructure,
+    # right next to the registry, so nothing heavy touches this machine.
+    # Both tags are produced in the single remote build, and --build-arg
+    # threads the git hash in exactly as the local build did.
+    #
+    # .dockerignore keeps the uploaded context small (no .git, no venvs, no
+    # __pycache__). The build streams its logs to this console via | Out-Host.
+    Write-Host "Building image on Azure (az acr build); local Docker is not used." -ForegroundColor Yellow
+    Write-Host "  This uploads the source context and builds on ACR, avoiding the" -ForegroundColor Gray
+    Write-Host "  multi-GB local export. Expect ~10-20 min for the CUDA image." -ForegroundColor Gray
+
+    az acr build `
+        --registry $Config.Registry.Name `
+        --image $($Config.Image.Tag) `
+        --image "${repoName}:$shortHash" `
+        --file $dockerfile `
         --build-arg GIT_HASH=$gitHash `
         $ProvisionRepoRoot | Out-Host
 
     if ($LASTEXITCODE -ne 0) {
-        throw "Docker build failed."
+        throw "az acr build failed."
     }
 
-    docker push $hashTag | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "Docker push ($hashTag) failed."
-    }
-    docker push $fullTag | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "Docker push ($fullTag) failed."
-    }
-
-    Write-Host "Docker image published (git=$gitHash)." -ForegroundColor Green
+    Write-Host "Image built and pushed on Azure (git=$gitHash)." -ForegroundColor Green
     Write-Host "  workers will pull the hash-pinned tag: $hashTag" -ForegroundColor Gray
     return $hashTag
 }

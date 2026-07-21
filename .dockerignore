@@ -1,0 +1,39 @@
+# Keep the build context (uploaded to ACR by `az acr build`) small and clean.
+# The image needs src/, scripts/, configs/, and data/ (the parquet panel).
+# Everything below is either irrelevant to the image or must never leave the
+# machine.
+
+.git
+.gitignore
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+
+# Local virtual environments (never belong in the image)
+.venv
+venv
+**/.venv
+
+# Local build/deploy artifacts and scratch
+db_dumps/
+*.dump
+azure_results/
+*.zip
+
+# Secrets must never be uploaded
+.env
+.env.*
+!.env.example
+
+# Editor/OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Docs and notebooks are not needed at runtime
+docs/
+*.ipynb

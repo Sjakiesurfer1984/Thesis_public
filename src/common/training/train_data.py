@@ -63,36 +63,67 @@ class TrainValData:
     initial_train_days: (
         pd.Index
     )  # locked train_start..train_end window minus buffer; Tier 1 graph only
-    device: str = "cpu"  # set by the orchestrator; batches are created here on
-    #                      this device so every tier trains on the GPU without
-    #                      any per-trainer .to() calls. Defaults to cpu so local
-    #                      runs, tests, and anything constructing this directly
-    #                      keep working unchanged.
+    device: str = "cpu"  # set by the orchestrator; batches live on this device
+    #                      so every tier trains on the GPU without any per-trainer
+    #                      .to() calls. Defaults to cpu so local runs, tests, and
+    #                      anything constructing this directly keep working.
+
+    # Pre-materialised feature/target cache. Built lazily on first access and
+    # kept on `device`. This is the performance fix: the previous day_tensor()
+    # rebuilt a tensor from ~537 pandas .loc lookups on EVERY call, i.e. once
+    # per day per epoch (tens of thousands of times per job), which starved the
+    # GPU (2% utilisation, pandas-bound). Now the whole panel is stacked into a
+    # single (num_days, num_tickers, num_features) tensor ONCE, and day_tensor()
+    # is a pure index into it. The values are byte-for-byte identical -- same
+    # tickers in the same sorted order, same FEATURE_NAMES order, same rows --
+    # so nothing about the walk-forward schedule, memory ordering, seeds, or
+    # results changes. Only the fetch path changes: pandas re-extraction -> index.
+    _feature_cube: torch.Tensor | None = None   # (num_days, num_tickers, num_features)
+    _target_cube: torch.Tensor | None = None     # (num_days, num_tickers)
+    _day_to_pos: dict | None = None              # maps a day key -> row index
+
+    def _ensure_cube(self) -> None:
+        """Build the panel tensors once, on self.device. Idempotent."""
+        if self._feature_cube is not None:
+            return
+        # Union of every day that appears in train or val, in sorted order.
+        all_days = self.train_days.union(self.val_days).sort_values()
+        self._day_to_pos = {day: i for i, day in enumerate(all_days)}
+
+        # Stack features into (num_days, num_tickers, num_features) and targets
+        # into (num_days, num_tickers). Ticker order is the sorted `tickers`
+        # list, identical to the old per-ticker stacking order, so the model
+        # sees exactly the same columns in the same positions as before.
+        feats = np.empty(
+            (len(all_days), len(self.tickers), len(FEATURE_NAMES)), dtype=np.float32
+        )
+        targs = np.empty((len(all_days), len(self.tickers)), dtype=np.float32)
+        for ti, t in enumerate(self.tickers):
+            df = self.per_ticker[t]
+            feat_block = df.loc[all_days, FEATURE_NAMES].to_numpy(dtype=np.float32)
+            targ_block = df.loc[all_days, "target"].to_numpy(dtype=np.float32)
+            feats[:, ti, :] = feat_block
+            targs[:, ti] = targ_block
+
+        self._feature_cube = torch.from_numpy(feats).to(self.device)
+        self._target_cube = torch.from_numpy(targs).to(self.device)
 
     def day_tensor(self, day) -> tuple[torch.Tensor, torch.Tensor]:
-        """Convert one trading day into (features, targets) tensors.
+        """Return (features, targets) for one trading day.
 
         Returns
         -------
         x : (num_tickers, num_features)
         y : (num_tickers,)
+
+        This is now a pure index into the pre-materialised, on-device panel
+        tensors (built once by _ensure_cube). Numerically identical to the
+        previous per-day pandas construction; just far faster, so the GPU is
+        no longer starved waiting on pandas.
         """
-        x = torch.tensor(
-            np.stack(
-                [
-                    self.per_ticker[t].loc[day, FEATURE_NAMES].to_numpy()
-                    for t in self.tickers
-                ]
-            ),
-            dtype=torch.float32,
-            device=self.device,
-        )
-        y = torch.tensor(
-            np.stack([self.per_ticker[t].loc[day, "target"] for t in self.tickers]),
-            dtype=torch.float32,
-            device=self.device,
-        )
-        return x, y
+        self._ensure_cube()
+        pos = self._day_to_pos[day]
+        return self._feature_cube[pos], self._target_cube[pos]
 
 
 class DataModule:

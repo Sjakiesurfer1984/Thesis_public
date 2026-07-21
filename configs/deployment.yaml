@@ -1,8 +1,7 @@
 # =============================================================================
 # deployment.yaml
 #
-# Single source of truth for all
- deployment. Every PowerShell script reads
+# Single source of truth for all deployment. Every PowerShell script reads
 # from here. Nothing about tiers, resource names, credentials location,
 # or environment selection is hardcoded in the scripts.
 #

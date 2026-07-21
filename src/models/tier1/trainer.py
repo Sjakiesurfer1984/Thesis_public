@@ -95,14 +95,58 @@ class Tier1GCNTrainer:
     ) -> float:
         model.train()
         epoch_loss = 0.0
+
+        # --- TIMING INSTRUMENTATION (measurement only; training logic below is
+        # --- unchanged). Accumulates wall-clock seconds spent in each phase of
+        # --- the per-day loop so we can see where the epoch time actually goes.
+        # --- cuda.synchronize() before each timestamp forces the async GPU work
+        # --- to finish so the numbers reflect real compute, not just kernel
+        # --- launch latency. The syncs add overhead, so absolute epoch time
+        # --- rises while instrumented -- we care about the RELATIVE split.
+        import time as _time
+        _cuda = torch.cuda.is_available()
+        def _sync():
+            if _cuda:
+                torch.cuda.synchronize()
+        _t = {"fetch": 0.0, "forward": 0.0, "loss": 0.0, "backward": 0.0,
+              "step": 0.0, "item": 0.0}
+        _n = 0
+
         for day in data.train_days:
+            _sync(); _a = _time.perf_counter()
             x, y = data.day_tensor(day)
+            _sync(); _b = _time.perf_counter()
             optimizer.zero_grad()
             pred = model(x, self._edge_index)
+            _sync(); _c = _time.perf_counter()
             loss = F.l1_loss(pred, y)
+            _sync(); _d = _time.perf_counter()
             loss.backward()
+            _sync(); _e = _time.perf_counter()
             optimizer.step()
+            _sync(); _f = _time.perf_counter()
             epoch_loss += loss.item()
+            _g = _time.perf_counter()
+
+            _t["fetch"]    += _b - _a
+            _t["forward"]  += _c - _b
+            _t["loss"]     += _d - _c
+            _t["backward"] += _e - _d
+            _t["step"]     += _f - _e
+            _t["item"]     += _g - _f
+            _n += 1
+
+        _total = sum(_t.values())
+        logger.info(
+            "[tier1][TIMING] epoch=%d days=%d total=%.1fs | "
+            "fetch=%.1fs forward=%.1fs loss=%.1fs backward=%.1fs step=%.1fs item=%.1fs "
+            "| per_day_ms: fetch=%.1f forward=%.1f loss=%.1f backward=%.1f step=%.1f item=%.1f",
+            epoch, _n, _total,
+            _t["fetch"], _t["forward"], _t["loss"], _t["backward"], _t["step"], _t["item"],
+            1000 * _t["fetch"] / _n, 1000 * _t["forward"] / _n, 1000 * _t["loss"] / _n,
+            1000 * _t["backward"] / _n, 1000 * _t["step"] / _n, 1000 * _t["item"] / _n,
+        )
+
         return epoch_loss / len(data.train_days)
 
     def validate(self, model: nn.Module, data: TrainValData) -> float:

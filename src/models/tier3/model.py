@@ -149,7 +149,7 @@ class Tier3LatentTGN(nn.Module):
 
         combined = torch.cat([updated_memory, attn_output], dim=-1)
         combined = self.dropout(combined)
-        return self.head(combined).squeeze(-1)
+        return F.softplus(self.head(combined)).squeeze(-1)
 
     def forward_with_attention(
         self, features: torch.Tensor, time_step: float = 0.0
@@ -166,7 +166,7 @@ class Tier3LatentTGN(nn.Module):
 
         combined = torch.cat([updated_memory, attn_output], dim=-1)
         combined = self.dropout(combined)
-        predictions = self.head(combined).squeeze(-1)
+        predictions = F.softplus(self.head(combined)).squeeze(-1)
         return predictions, attn_weights
 
     def forward_instrumented(
@@ -206,7 +206,7 @@ class Tier3LatentTGN(nn.Module):
         # Prediction
         combined = torch.cat([internals.updated_memory, attn_output], dim=-1)
         combined = self.dropout(combined)
-        predictions = self.head(combined).squeeze(-1)
+        predictions = F.softplus(self.head(combined)).squeeze(-1)
 
         return InstrumentedOutput(
             predictions=predictions.detach(),

@@ -22,6 +22,7 @@ faster per checkpoint than Tiers 2 and 3.
 from __future__ import annotations
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 
@@ -72,7 +73,7 @@ class Tier4Transformer(nn.Module):
         """
         h = self.input_proj(x).unsqueeze(0)
         h = self.encoder(h)
-        return self.head(h.squeeze(0)).squeeze(-1)
+        return F.softplus(self.head(h.squeeze(0))).squeeze(-1)
 
     def forward_with_attention(
         self, x: torch.Tensor
@@ -130,7 +131,7 @@ class Tier4Transformer(nn.Module):
             # weights: (1, num_heads, N, N) -> (num_heads, N, N)
             layer_attn.append(weights.squeeze(0).detach())
 
-        predictions = self.head(h.squeeze(0)).squeeze(-1)
+        predictions = F.softplus(self.head(h.squeeze(0))).squeeze(-1)
         return predictions, layer_attn
 
 

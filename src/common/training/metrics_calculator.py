@@ -78,6 +78,21 @@ class MetricsCalculator:
         # Positive values indicate over-prediction, while negative
         # values indicate under-prediction.
         # -------------------------------------------------------------
+        # -------------------------------------------------------------
+        # NaN / non-finite masking.
+        #
+        # Keep only entries that are finite in BOTH preds and targets.
+        # Genuine extreme values (the 2020 crash observations) are finite
+        # and are retained in full: this is masking, not winsorising.
+        # Every metric below is computed from the SAME masked arrays so
+        # they stay mutually consistent.
+        # -------------------------------------------------------------
+        preds = np.asarray(preds, dtype=np.float64).ravel()
+        targets = np.asarray(targets, dtype=np.float64).ravel()
+        valid = np.isfinite(preds) & np.isfinite(targets)
+        preds = preds[valid]
+        targets = targets[valid]
+
         errors = preds - targets
 
         # -------------------------------------------------------------
@@ -95,6 +110,15 @@ class MetricsCalculator:
         # to the squared term.
         # -------------------------------------------------------------
         rmse = float(np.sqrt(np.mean(errors**2)))
+
+        # -------------------------------------------------------------
+        # Median Absolute Error (MedAE)
+        #
+        # Median of the absolute errors. Unlike MAE and RMSE it is not
+        # dragged by the fat tail, so it reports typical-day accuracy
+        # while the crash days stay in the data untouched.
+        # -------------------------------------------------------------
+        medae = float(np.median(np.abs(errors)))
 
         # -------------------------------------------------------------
         # Coefficient of Determination (R²)
@@ -123,7 +147,25 @@ class MetricsCalculator:
         #
         # Worst prediction error observed in the validation set.
         # -------------------------------------------------------------
-        max_error = float(np.max(np.abs(errors)))
+        max_error = float(np.max(np.abs(errors))) if errors.size else float("nan")
+
+        # -------------------------------------------------------------
+        # QLIKE (variance-based), the standard volatility-forecast loss.
+        #
+        # Predictions and targets are volatility, so both are squared to
+        # variances. Patton (2011) normalised form:
+        #     r - log(r) - 1,   r = var_true / var_pred
+        # which is non-negative, zero at a perfect forecast, and
+        # penalises under-prediction of variance more heavily than over-
+        # prediction. Both variances are floored at eps so a zero
+        # forecast cannot cause a divide-by-zero or log(0); with softplus
+        # on the heads this floor should almost never bind.
+        # -------------------------------------------------------------
+        eps = 1e-12
+        var_pred = np.maximum(preds**2, eps)
+        var_true = np.maximum(targets**2, eps)
+        ratio = var_true / var_pred
+        qlike = float(np.mean(ratio - np.log(ratio) - 1.0))
 
         # -------------------------------------------------------------
         # Return the complete metrics record.
@@ -152,6 +194,8 @@ class MetricsCalculator:
             # Evaluation metrics.
             "mae": mae,
             "rmse": rmse,
+            "medae": medae,
+            "qlike": qlike,
             "r_squared": r2,
             "mape_pct": mape,
             "max_abs_error": max_error,

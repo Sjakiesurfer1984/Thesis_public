@@ -73,7 +73,7 @@ class Tier1GCN(nn.Module):
         x = F.dropout(x, p=self.dropout, training=self.training)
 
         # Linear head: (N, 64) -> (N, 1) -> squeeze -> (N,)
-        return self.head(x).squeeze(-1)
+        return F.softplus(self.head(x)).squeeze(-1)
 
 
 

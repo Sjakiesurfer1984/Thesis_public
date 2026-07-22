@@ -287,7 +287,7 @@ class Tier2TGN(nn.Module):
         # 6. Predict: concatenate memory + embedding, project to scalar
         combined = torch.cat([updated_memory, embedding], dim=-1)  # (N, 128)
         combined = self.dropout(combined)
-        return self.head(combined).squeeze(-1)  # (N,)
+        return F.softplus(self.head(combined)).squeeze(-1)  # (N,)
 
     def reset_memory(self) -> None:
         """Reset all stock memories to zero. Call at the start of each
@@ -330,7 +330,7 @@ class Tier2TGN(nn.Module):
 
         combined = torch.cat([internals.updated_memory, embedding], dim=-1)
         combined = self.dropout(combined)
-        predictions = self.head(combined).squeeze(-1)
+        predictions = F.softplus(self.head(combined)).squeeze(-1)
 
         return {
             "predictions": predictions.detach(),

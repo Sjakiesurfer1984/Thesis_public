@@ -17,7 +17,7 @@ storage:
     4: "thesis-tier4-test"
 
 worker:
-  device: "cpu"
+  device: "cuda"
   heartbeat_interval_seconds: 30
   stale_timeout_seconds: 300
 

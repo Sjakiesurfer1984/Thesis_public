@@ -91,10 +91,10 @@ environments:
     container_prefix: "thesis-tier"
     container_suffix: "-test"
     vm:
-      count: 1
-      size: "Standard_D2s_v4"
-      image: "Ubuntu2204"
-      gpu: false
+      count: 2
+      size: "Standard_NC4as_T4_v3"
+      image: "microsoft-dsvm:ubuntu-hpc:2204:latest"
+      gpu: true
     wandb_mode: "disabled"
 
   # ---------------------------------------------------------------------------

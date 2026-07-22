@@ -62,13 +62,13 @@ class Tier2TGNTrainer:
         days = data.train_days[:buffered_idx + 1]
         return {t: data.per_ticker[t].loc[days, "log_return"] for t in data.tickers}
 
-    def _recompute_edges(self, returns, data: TrainValData):
+    def _recompute_edges(self, returns_provider, data: TrainValData):
         """Recompute the rolling-correlation edge_index and move it to the
         training device so it matches the model and batch tensors. The
         strategy builds edges from pandas/numpy (CPU); this is the single
         place that device move happens, so all call sites stay identical.
         """
-        return self._graph_strategy.maybe_recompute(returns).to(data.device)
+        return self._graph_strategy.maybe_recompute(returns_provider).to(data.device)
 
     def _replay_training(self, model: nn.Module, data: TrainValData) -> None:
         """Reset memory and replay all training days to rebuild memory state."""
@@ -76,7 +76,7 @@ class Tier2TGNTrainer:
         self._graph_strategy.reset()
         with torch.no_grad():
             for i, day in enumerate(data.train_days):
-                edge_index = self._recompute_edges(self._returns_up_to(data, i), data)
+                edge_index = self._recompute_edges(lambda: self._returns_up_to(data, i), data)
                 x, _ = data.day_tensor(day)
                 model(x, edge_index, time_step=float(i) / data.total_days)
 
@@ -92,7 +92,7 @@ class Tier2TGNTrainer:
         self._graph_strategy.reset()
         epoch_loss = 0.0
         for i, day in enumerate(data.train_days):
-            edge_index = self._recompute_edges(self._returns_up_to(data, i), data)
+            edge_index = self._recompute_edges(lambda: self._returns_up_to(data, i), data)
             x, y = data.day_tensor(day)
             optimizer.zero_grad()
             pred = model(x, edge_index, time_step=float(i) / data.total_days)
@@ -110,7 +110,7 @@ class Tier2TGNTrainer:
         val_errors = []
         with torch.no_grad():
             for j, day in enumerate(data.val_days):
-                edge_index = self._recompute_edges(last_returns, data)
+                edge_index = self._recompute_edges(lambda: last_returns, data)
                 x, y = data.day_tensor(day)
                 t = float(len(data.train_days) + j) / data.total_days
                 pred = model(x, edge_index, time_step=t)
@@ -128,7 +128,7 @@ class Tier2TGNTrainer:
         all_preds, all_targets = [], []
         with torch.no_grad():
             for j, day in enumerate(data.val_days):
-                edge_index = self._recompute_edges(last_returns, data)
+                edge_index = self._recompute_edges(lambda: last_returns, data)
                 x, y = data.day_tensor(day)
                 t = float(len(data.train_days) + j) / data.total_days
                 pred = model(x, edge_index, time_step=t)
@@ -166,7 +166,7 @@ class Tier2TGNTrainer:
             logger.info("[tier2] starting instrumented capture for %d val days", len(data.val_days))
             with torch.no_grad():
                 for j, day in enumerate(data.val_days):
-                    edge_index = self._recompute_edges(last_returns, data)
+                    edge_index = self._recompute_edges(lambda: last_returns, data)
                     x, y = data.day_tensor(day)
                     t = float(len(data.train_days) + j) / data.total_days
                     out = model.forward_instrumented(x, edge_index, time_step=t)

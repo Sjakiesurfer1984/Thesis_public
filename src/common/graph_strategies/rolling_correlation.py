@@ -77,9 +77,7 @@ class RollingCorrelationStrategy(GraphConstructionStrategy):
         self._days_since_recompute = 0
         return self._current_graph
 
-    def maybe_recompute(
-        self, returns_by_ticker: dict[str, pd.Series]
-    ) -> torch.Tensor:
+    def maybe_recompute(self, returns_provider) -> torch.Tensor:
         """Return the current graph, recomputing if recompute_every days have passed.
 
         Called once per trading day by the training loop. Most calls return
@@ -91,7 +89,7 @@ class RollingCorrelationStrategy(GraphConstructionStrategy):
             self._current_graph is None
             or self._days_since_recompute >= self._recompute_every
         ):
-            return self.build(returns_by_ticker)
+            return self.build(returns_provider())
         return self._current_graph
 
     def reset(self) -> None:

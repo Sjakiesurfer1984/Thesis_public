@@ -141,7 +141,10 @@ class MetricsCalculator:
             # Hyperparameters.
             "hyperparams": job.hyperparams,
             "resolved_hyperparams": hp,
-            "model_hyperparams_used": vars(context.model_config),
+            # STATIC model-config fields overlaid with the RESOLVED
+            # hyperparameters actually used, so a swept learning rate or
+            # dropout is reported correctly rather than the config default.
+            "model_hyperparams_used": {**vars(context.model_config), **hp},
             # Dataset information.
             "num_train_days": len(data.train_days),
             "num_val_days": len(data.val_days),

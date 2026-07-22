@@ -183,9 +183,7 @@ class TrainingCurveWriter:
             # exhaustion (True) or by completing max_epochs (False).
             # A False here with best_epoch near max_epochs is a signal
             # that max_epochs may be too low for this dataset.
-            "early_stopped": len(self._epochs) < self._patience + (
-                self._stopper.best_epoch + 1
-            ) if self._epochs else False,
+            "early_stopped": self._stopper.stopped,
             "total_epochs_run": len(self._epochs),
             "patience": self._patience,
         }

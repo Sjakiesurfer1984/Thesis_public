@@ -31,6 +31,7 @@ class EarlyStopping:
         self._best_epoch: int = 0
         self._best_state: dict | None = None
         self._no_improve = 0
+        self._stopped = False
 
     def step(self, epoch: int, val_mae: float, model: nn.Module) -> bool:
         """Update state after one training epoch.
@@ -58,7 +59,10 @@ class EarlyStopping:
         else:
             self._no_improve += 1
 
-        return self._no_improve >= self._patience
+        should_stop = self._no_improve >= self._patience
+        if should_stop:
+            self._stopped = True
+        return should_stop
 
     def restore_best(self, model: nn.Module) -> None:
         """Load the model weights that achieved the best validation MAE."""
@@ -73,6 +77,12 @@ class EarlyStopping:
     def best_epoch(self) -> int:
         """Zero-based epoch index that achieved the best validation MAE."""
         return self._best_epoch
+
+    @property
+    def stopped(self) -> bool:
+        """True if the patience criterion fired at any epoch, i.e. training
+        terminated via early stopping rather than exhausting max_epochs."""
+        return self._stopped
 
 
 

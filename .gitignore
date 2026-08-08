@@ -31,3 +31,7 @@ azure_results/
 azure_results_full/
 azure_results/
 *.dump
+
+# Downloaded Azure results (never commit)
+azure_run_final/
+

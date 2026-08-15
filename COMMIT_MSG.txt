@@ -1,0 +1,36 @@
+﻿Add Tier 5: Tier 2's TGN on a complete graph
+
+Tier 5 exists to make Hypothesis 2 attributable. Tier 2 and Tier 3 differ in
+three respects at once: the graph, what the attention reads, and the pipeline
+order. A Tier 3 against Tier 2 gap therefore cannot be attributed to graph
+construction, which is the variable H2 names.
+
+Tier 5 is Tier 2 with one collaborator swapped: same Tier2TGN, same 47,753
+parameters, same memory, same attention inputs, same pipeline order, same
+learning rate and dropout, inherited from Tier 2's Grid C winner. Only the
+edge set differs. That splits H2 into two comparisons that can each be
+attributed to one thing:
+
+  Tier 2 vs Tier 5   the correlation mask
+  Tier 5 vs Tier 3   attention inputs and pipeline order, jointly
+
+Hypothesis family fixed at four on 15 August 2026, before dispatch and before
+any August result existed: H1, H2a (Tier 2 vs Tier 5), H2b (Tier 5 vs Tier 3),
+H3, Holm at a family-wise error rate of 0.05.
+
+Implementation:
+- CompleteGraphStrategy, mirroring RollingCorrelationStrategy's interface
+- Tier2TGNTrainer takes a graph_strategy_factory; its default is unchanged
+- No Tier 5 model file. A copy of Tier2TGN would be a second thing to keep in
+  step, and the ablation would stop being an ablation the moment they diverged
+- ModelConfig gains participates_in_hyperparameter_sweep and
+  inherits_hyperparams_from_tier, plus a hyperparam_source_tier property
+- Grid C generates no jobs for tier 5; tier 5's Grid A prerequisite is
+  gridc:tier2; resolve_hyperparams reads the source tier's winner
+- Job counts: Grid C 90, Grid B 15, Grid A 650, total 755
+- 13 tests in tests/test_tier5_ablation.py
+
+Also adds scripts/seed_manifest_only.py, which seeds the manifest and stops so
+the 755 rows can be inspected before anything runs. It refuses to seed into a
+manifest holding finished jobs, because manifest.dedupe_key carries no run
+identifier and August would otherwise collide with July's rows.

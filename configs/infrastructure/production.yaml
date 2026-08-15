@@ -13,6 +13,7 @@ storage:
     2: "thesis-tier2"
     3: "thesis-tier3"
     4: "thesis-tier4"
+    5: "thesis-tier5"
 
 worker:
   device: "cuda"

@@ -1,0 +1,28 @@
+# Tier 5: Tier 2's TGN on a complete graph. The H2 ablation.
+#
+# Identical to tier2_local.yaml except that no graph parameters appear, because
+# a complete graph has no threshold, no window and no refresh cadence, and
+# except that Tier 5 takes no part in Grid C: it adopts Tier 2's winning
+# learning rate and dropout so the graph is the only thing that differs.
+#
+# The learning_rate and dropout below are defaults only. At Grid A the resolver
+# replaces them with Tier 2's Grid C winner, per inherits_hyperparams_from_tier.
+
+tier: 5
+
+# Architecture, identical to Tier 2
+in_dim: 6
+hidden_dim: 64
+num_heads: 4
+
+# Defaults, overridden at Grid A by Tier 2's winner
+learning_rate: 0.0005
+dropout: 0.2
+max_epochs: 5
+early_stopping_patience: 3
+
+# Design flags
+participates_in_hyperparameter_sweep: false   # no Grid C jobs for this tier
+inherits_hyperparams_from_tier: 2             # adopt Tier 2's Grid C winner
+requires_threshold_sweep: false               # a complete graph has no threshold
+sweep_dropout: false                          # moot: it does not sweep at all

@@ -132,9 +132,12 @@ def resolve_hyperparams(
     if job.job_type == "walkforward":
         # Always inherit the best learning rate and dropout found during
         # Grid C.
+        # Which tier's Grid C winner applies is declared in the config. It is
+        # the tier's own by default, and another tier's for an ablation that
+        # must hold hyperparameters fixed against its reference.
         gridc_winner = get_grid_c_winner(
             db_conn,
-            tier=job.tier,
+            tier=mc.hyperparam_source_tier,
         )
 
         effective.update(gridc_winner)

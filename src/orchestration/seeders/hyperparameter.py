@@ -26,6 +26,13 @@ class HyperparameterSeeder(Seeder):
     def generate(self) -> list[JobSpec]:
         jobs: list[JobSpec] = []
         for tier in sorted(self._model_configs):
+            # A tier can opt out of Grid C entirely. Tier 5, the complete-graph
+            # ablation of Tier 2, does: it adopts Tier 2's winning learning rate
+            # and dropout so that the only thing differing between the two is
+            # the graph. Sweeping its own would move two variables at once.
+            if not self._model_configs[tier].participates_in_hyperparameter_sweep:
+                continue
+
             # Whether to sweep dropout is a per-tier design decision declared
             # in the tier's config (sweep_dropout), not a hardcoded tier check.
             # A tier that locks dropout sweeps learning rate only.

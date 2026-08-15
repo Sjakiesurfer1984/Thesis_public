@@ -27,20 +27,37 @@ from src.common.training.artifact_writers import GraphStructureWriter
 logger = logging.getLogger(__name__)
 
 
-class Tier2TGNTrainer:
-    """TierTrainer for the rolling heuristic graph TGN (Tier 2)."""
+def _rolling_correlation_from(hp: dict) -> RollingCorrelationStrategy:
+    """Default graph factory: the thresholded rolling Pearson graph."""
+    return RollingCorrelationStrategy(
+        threshold=float(hp["correlation_threshold"]),
+        window_days=hp["rolling_window_days"],
+        recompute_every=hp["graph_recompute_every_days"],
+    )
 
-    def __init__(self) -> None:
+
+class Tier2TGNTrainer:
+    """TierTrainer for the TGN that consumes an externally built graph.
+
+    The model, the memory, the attention inputs and the pipeline order are
+    fixed. The graph is injected, because the graph is the experimental
+    variable. Tier 2 receives the rolling correlation strategy; Tier 5, the
+    ablation, receives the complete-graph strategy and nothing else changes.
+
+    Composition rather than a subclass: an ablation that differs by one
+    collaborator should not be a new class hierarchy, because inheritance here
+    would make it possible for the two to drift apart in some second respect
+    without anyone noticing, which is exactly the confound being removed.
+    """
+
+    def __init__(self, graph_strategy_factory=_rolling_correlation_from) -> None:
         self._hp: dict | None = None
-        self._graph_strategy: RollingCorrelationStrategy | None = None
+        self._graph_strategy = None
+        self._graph_strategy_factory = graph_strategy_factory
 
     def build(self, hp: dict, data: TrainValData) -> tuple[nn.Module, Optimizer]:
         self._hp = hp
-        self._graph_strategy = RollingCorrelationStrategy(
-            threshold=float(hp["correlation_threshold"]),
-            window_days=hp["rolling_window_days"],
-            recompute_every=hp["graph_recompute_every_days"],
-        )
+        self._graph_strategy = self._graph_strategy_factory(hp)
         model = Tier2TGN(
             num_stocks=len(data.tickers),
             in_dim=len(FEATURE_NAMES),

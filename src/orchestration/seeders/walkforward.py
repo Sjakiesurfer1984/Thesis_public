@@ -5,6 +5,8 @@ Each Grid A job depends on the upstream sweep results for its tier:
   Tier 2: depends on Grid B tier 2 (gridb:tier2), which transitively depends on Grid C tier 2
   Tier 3: depends on Grid C tier 3 (gridc:tier3)
   Tier 4: depends on Grid C tier 4 (gridc:tier4)
+  Tier 5: depends on Grid C tier 2 (gridc:tier2), because it adopts Tier 2's
+          hyperparameters rather than sweeping its own
 
 This means Tiers 1, 3, 4 can start their Grid A as soon as their Grid C
 finishes. Only Tier 2 has to wait for Grid B as well.
@@ -34,10 +36,14 @@ class WalkForwardSeeder(Seeder):
         for tier in sorted(self._model_configs):
             # Whether this tier's Grid A waits on a Grid B threshold sweep is
             # declared per-tier (requires_threshold_sweep), not a tier check.
-            if self._model_configs[tier].requires_threshold_sweep:
-                prereq = f"gridb:tier{tier}"  # waits for Grid B (which waits for Grid C)
+            mc = self._model_configs[tier]
+            # A tier that inherits another tier's hyperparameters must wait for
+            # THAT tier's sweep, not its own, which may not exist.
+            source = mc.hyperparam_source_tier
+            if mc.requires_threshold_sweep:
+                prereq = f"gridb:tier{source}"  # waits for Grid B (which waits for Grid C)
             else:
-                prereq = f"gridc:tier{tier}"  # waits only for its Grid C
+                prereq = f"gridc:tier{source}"  # waits only for the source tier's Grid C
 
             seeds = self._experiment.seeds.get(tier, [0])
             for seed in seeds:

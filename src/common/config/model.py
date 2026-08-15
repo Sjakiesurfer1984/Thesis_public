@@ -64,8 +64,21 @@ class ModelConfig:
     #   threshold sweep. Only Tier 2 has a threshold to sweep, so its Grid A
     #   waits on Grid B and its hyperparameter resolution pulls the Grid B
     #   winner. Other tiers depend only on Grid C.
+    # participates_in_hyperparameter_sweep: whether Grid C generates jobs for
+    #   this tier at all. An ablation tier that must reuse another tier's
+    #   hyperparameters sets this false, because sweeping its own would change
+    #   two things at once and the comparison would attribute nothing.
+    # inherits_hyperparams_from_tier: which tier's Grid C winner to adopt. None
+    #   means "my own". Set together with the flag above.
     sweep_dropout: bool = True
     requires_threshold_sweep: bool = False
+    participates_in_hyperparameter_sweep: bool = True
+    inherits_hyperparams_from_tier: Optional[int] = None
+
+    @property
+    def hyperparam_source_tier(self) -> int:
+        """The tier whose Grid C winner this tier's Grid A should use."""
+        return self.inherits_hyperparams_from_tier or self.tier
 
 
 def load_model_config(path: str) -> ModelConfig:
@@ -92,6 +105,13 @@ def load_model_config(path: str) -> ModelConfig:
         ),
         sweep_dropout=bool(raw.get("sweep_dropout", True)),
         requires_threshold_sweep=bool(raw.get("requires_threshold_sweep", False)),
+        participates_in_hyperparameter_sweep=bool(
+            raw.get("participates_in_hyperparameter_sweep", True)
+        ),
+        inherits_hyperparams_from_tier=(
+            int(raw["inherits_hyperparams_from_tier"])
+            if raw.get("inherits_hyperparams_from_tier") is not None else None
+        ),
     )
 
 

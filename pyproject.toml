@@ -23,3 +23,8 @@ dependencies = [
 # since the layout doesn't match what a publishable package looks like.
 [tool.uv]
 package = false
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]

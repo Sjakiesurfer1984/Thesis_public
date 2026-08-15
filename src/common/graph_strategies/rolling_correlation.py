@@ -74,28 +74,58 @@ class RollingCorrelationStrategy(GraphConstructionStrategy):
 
         src, dst = np.nonzero(adjacency)
         self._current_graph = torch.tensor(np.stack([src, dst]), dtype=torch.long)
+        # Retain the absolute correlation behind each surviving edge, in the
+        # same order as the edge list. The thresholded adjacency throws this
+        # away, which means an archived graph cannot afterwards be re-examined
+        # at a different threshold, or weighted at all. Keeping it costs one
+        # array per rebuild and makes graph.npz genuinely reusable.
+        self._current_edge_weights = np.abs(corr)[src, dst].astype(np.float32)
         self._days_since_recompute = 0
         return self._current_graph
 
-    def maybe_recompute(self, returns_provider) -> torch.Tensor:
-        """Return the current graph, recomputing if recompute_every days have passed.
+    @property
+    def current_edge_weights(self):
+        """Absolute correlation for each edge of the cached graph, aligned to
+        the edge_index columns. None before the first build."""
+        return getattr(self, "_current_edge_weights", None)
 
-        Called once per trading day by the training loop. Most calls return
-        the cached graph without any computation. Every 20th call triggers
-        a full correlation recomputation.
+    def maybe_recompute(self, returns_provider, day_label=None) -> torch.Tensor:
+        """Return the current graph, rebuilding if recompute_every days have passed.
+
+        Called once per trading day. Most calls return the cached graph with no
+        computation; every recompute_every-th call triggers a rebuild.
+
+        P1.2 of the critical review: the refresh event is now explicit and the
+        build date of the active graph is recorded, so analysis can say which
+        graph was used on which day rather than inferring it from a counter.
         """
         self._days_since_recompute += 1
-        if (
+        should_refresh = (
             self._current_graph is None
             or self._days_since_recompute >= self._recompute_every
-        ):
-            return self.build(returns_provider())
+        )
+        if should_refresh:
+            graph = self.build(returns_provider())
+            self._last_build_label = day_label
+            return graph
         return self._current_graph
 
+    @property
+    def last_build_label(self):
+        """The day the currently cached graph was built from, or None."""
+        return getattr(self, "_last_build_label", None)
+
     def reset(self) -> None:
-        """Clear cached graph. Called at the start of each checkpoint."""
+        """Clear the cached graph, the refresh counter and the build label.
+
+        Called at the start of each checkpoint and again before evaluation,
+        so the first evaluation refresh lands on a scheduled day rather than
+        on a day determined by how many training days happened to be replayed.
+        """
         self._current_graph = None
+        self._current_edge_weights = None
         self._days_since_recompute = 0
+        self._last_build_label = None
 
 
 

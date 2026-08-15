@@ -42,6 +42,7 @@ from src.common.config.data_source import DataSourceConfig
 from src.common.config.experiment import WalkForwardConfig
 from src.common.data import load_universe
 from src.common.data.features import compute_features_and_target, FEATURE_NAMES
+from src.common.training.information_set import last_admissible_train_pos
 
 # Thesis Section 3.7.2: any correlation window must end at least one full
 # target-window length (5 trading days) before the start of the target
@@ -171,12 +172,24 @@ class DataModule:
 
         if job_type in ("hyperparam_sweep", "threshold_sweep"):
             # Grid C / Grid B: tune on the locked train -> val split.
-            train_days = common_index[
-                (common_index >= train_start) & (common_index <= train_end)
-            ]
+            # P0.1 at the tuning boundary as well. The last training origin
+            # before val_start carries a target reaching into the validation
+            # period, so the sweeps leak in exactly the same way the
+            # walk-forward blocks did. The review asks for the rule "at every
+            # checkpoint and to tuning boundaries".
             val_days = common_index[
                 (common_index >= val_start) & (common_index <= val_end)
             ]
+            _train_window = common_index[
+                (common_index >= train_start) & (common_index <= train_end)
+            ]
+            if len(val_days) > 0:
+                cutoff_pos = int(common_index.get_loc(val_days[0]))
+                last_pos = last_admissible_train_pos(cutoff_pos)
+                train_days = common_index[: max(0, last_pos + 1)]
+                train_days = train_days[train_days >= train_start]
+            else:
+                train_days = _train_window
             if len(train_days) == 0 or len(val_days) == 0:
                 raise ValueError(
                     f"tuning split produced an empty window: "
@@ -213,7 +226,13 @@ class DataModule:
                 )
             val_days = test_days[chunk_start_pos:chunk_end_pos]
             chunk_start_date = val_days[0]
-            train_days = common_index[common_index < chunk_start_date]
+            # P0.1. Admissible forecast origins only. Taking every day before
+            # the chunk admits the final H origins, whose targets are built
+            # partly from returns realised inside the chunk: leakage through
+            # the label. See src/common/training/information_set.py.
+            cutoff_pos = int(common_index.get_loc(chunk_start_date))
+            last_pos = last_admissible_train_pos(cutoff_pos)
+            train_days = common_index[: max(0, last_pos + 1)]
             if len(train_days) == 0:
                 raise ValueError(
                     "expanding training window is empty before the first test "

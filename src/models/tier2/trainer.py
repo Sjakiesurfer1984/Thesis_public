@@ -21,6 +21,8 @@ from src.common.training.manifest import JobRecord
 from src.common.training.storage_repository import StorageRepository
 from src.common.training.train_data import LOOKAHEAD_BUFFER_DAYS, TrainValData
 from src.models.tier2.model import Tier2TGN
+from src.common.training.information_set import graph_information_cutoff
+from src.common.training.artifact_writers import GraphStructureWriter
 
 logger = logging.getLogger(__name__)
 
@@ -62,13 +64,59 @@ class Tier2TGNTrainer:
         days = data.train_days[:buffered_idx + 1]
         return {t: data.per_ticker[t].loc[days, "log_return"] for t in data.tickers}
 
-    def _recompute_edges(self, returns_provider, data: TrainValData):
+    def _returns_available_for_graph(self, data: TrainValData, val_idx: int) -> dict:
+        """Returns observable for graph construction on evaluation day val_idx.
+
+        The timeline is train_days followed by val_days. On evaluation day j the
+        forecast origin sits at combined position len(train_days) + j, and the
+        buffer requires the correlation window to end at t - 5. The admissible
+        history is therefore every trading day up to and including combined
+        position len(train_days) + j - 5, which begins to include already
+        observed evaluation days once j exceeds the buffer.
+
+        P0.2 of the critical review. The superseded implementation computed the
+        history once at the end of training and handed that same series to every
+        refresh, so the 20-day refresh fired on schedule but rebuilt an identical
+        graph each time. Tier 2's evaluation graph therefore changed only at the
+        60-day retraining cadence rather than the 20 days the design specifies.
+        It used less recent information than intended, never more.
+        """
+        timeline = list(data.train_days) + list(data.val_days)
+        cutoff_pos = graph_information_cutoff(len(data.train_days) + val_idx)
+        days = timeline[: cutoff_pos + 1]
+        return {t: data.per_ticker[t].loc[days, "log_return"] for t in data.tickers}
+
+    def _evaluation_graphs(self, data: TrainValData):
+        """Yield (j, day, edge_index) for every evaluation day.
+
+        P0.3 of the critical review. validate(), predict() and post_hook() all
+        iterate this one generator, so the graph saved in the instrumentation
+        artefacts is by construction the graph used for the prediction.
+        Previously each maintained its own loop and they could drift apart.
+
+        The strategy is reset first because _replay_training advances its refresh
+        counter over the whole training period; without the reset the first
+        evaluation refresh would land on a day determined by how many training
+        days happened to be replayed.
+        """
+        self._graph_strategy.reset()
+        for j, day in enumerate(data.val_days):
+            edge_index = self._recompute_edges(
+                lambda j=j: self._returns_available_for_graph(data, j),
+                data,
+                day_label=day,
+            )
+            yield j, day, edge_index
+
+    def _recompute_edges(self, returns_provider, data: TrainValData, day_label=None):
         """Recompute the rolling-correlation edge_index and move it to the
         training device so it matches the model and batch tensors. The
         strategy builds edges from pandas/numpy (CPU); this is the single
         place that device move happens, so all call sites stay identical.
         """
-        return self._graph_strategy.maybe_recompute(returns_provider).to(data.device)
+        return self._graph_strategy.maybe_recompute(
+            returns_provider, day_label=day_label
+        ).to(data.device)
 
     def _replay_training(self, model: nn.Module, data: TrainValData) -> None:
         """Reset memory and replay all training days to rebuild memory state."""
@@ -106,11 +154,9 @@ class Tier2TGNTrainer:
     def validate(self, model: nn.Module, data: TrainValData) -> float:
         model.eval()
         self._replay_training(model, data)
-        last_returns = self._returns_up_to(data, len(data.train_days) - 1)
         val_errors = []
         with torch.no_grad():
-            for j, day in enumerate(data.val_days):
-                edge_index = self._recompute_edges(lambda: last_returns, data)
+            for j, day, edge_index in self._evaluation_graphs(data):
                 x, y = data.day_tensor(day)
                 t = float(len(data.train_days) + j) / data.total_days
                 pred = model(x, edge_index, time_step=t)
@@ -124,17 +170,67 @@ class Tier2TGNTrainer:
     ) -> tuple[np.ndarray, np.ndarray]:
         model.eval()
         self._replay_training(model, data)
-        last_returns = self._returns_up_to(data, len(data.train_days) - 1)
         all_preds, all_targets = [], []
         with torch.no_grad():
-            for j, day in enumerate(data.val_days):
-                edge_index = self._recompute_edges(lambda: last_returns, data)
+            for j, day, edge_index in self._evaluation_graphs(data):
                 x, y = data.day_tensor(day)
                 t = float(len(data.train_days) + j) / data.total_days
                 pred = model(x, edge_index, time_step=t)
                 all_preds.append(pred.cpu().numpy())
                 all_targets.append(y.cpu().numpy())
         return np.concatenate(all_preds), np.concatenate(all_targets)
+
+    def _write_graph_structure(
+        self, data: TrainValData, job: JobRecord, storage: StorageRepository
+    ) -> None:
+        """Archive the external correlation topology used on each evaluation day.
+
+        Tier 2 carries two different relational objects and the analysis has to
+        be able to tell them apart: the thresholded Pearson graph the model was
+        handed, and the attention weights the model then learnt over it.
+        ``GraphStructureWriter`` existed in the codebase and was never
+        instantiated, so the July run archived the second and not the first, and
+        which correlation graph was in force on which day is not recoverable
+        from its artefacts.
+
+        This runs independently of the instrumented capture, which needs a
+        database connection. A missing or unreachable Postgres must not cost us
+        the topology as well.
+        """
+        from src.common.training.artifact_persister import checkpoint_prefix as _cp
+
+        edge_indices: list[np.ndarray] = []
+        edge_weights: list[np.ndarray] = []
+        dates: list[str] = []
+        build_labels: list[str] = []
+
+        for _j, day, edge_index in self._evaluation_graphs(data):
+            edge_indices.append(edge_index.cpu().numpy().astype(np.int32))
+            w = self._graph_strategy.current_edge_weights
+            edge_weights.append(
+                np.asarray(w, dtype=np.float32) if w is not None
+                else np.zeros(edge_index.shape[1], dtype=np.float32)
+            )
+            dates.append(str(day.date()))
+            label = self._graph_strategy.last_build_label
+            build_labels.append(str(label.date()) if hasattr(label, "date") else str(label))
+
+        GraphStructureWriter(
+            edge_indices=edge_indices,
+            edge_weights=edge_weights,
+            dates=dates,
+            tickers=list(data.tickers),
+        ).write(
+            _cp(job.tier, job.seed, job.checkpoint_idx, job.job_type, job.hyperparams),
+            storage,
+        )
+        n_rebuilds = len(set(build_labels))
+        logger.info(
+            "[tier2] graph.npz written: %d evaluation days, %d distinct graphs, "
+            "%d edges on the first day",
+            len(edge_indices), n_rebuilds,
+            edge_indices[0].shape[1] if edge_indices else 0,
+        )
 
     def post_hook(
         self,
@@ -144,6 +240,13 @@ class Tier2TGNTrainer:
         storage: StorageRepository,
         context: TrainContext,
     ) -> None:
+        try:
+            self._write_graph_structure(data, job, storage)
+        except Exception as exc:
+            import traceback
+            logger.warning("[tier2] graph.npz write failed (non-fatal): %s", exc)
+            logger.warning("[tier2] full traceback:\n%s", traceback.format_exc())
+
         try:
             import psycopg2
             from src.common.attention_graph.writer import InstrumentedWriter, DayCapture
@@ -160,13 +263,11 @@ class Tier2TGNTrainer:
 
             model.eval()
             self._replay_training(model, data)
-            last_returns = self._returns_up_to(data, len(data.train_days) - 1)
             N = len(data.tickers)
 
-            logger.info("[tier2] starting instrumented capture for %d val days", len(data.val_days))
+            logger.info("[tier2] starting instrumented capture for %d evaluation days", len(data.val_days))
             with torch.no_grad():
-                for j, day in enumerate(data.val_days):
-                    edge_index = self._recompute_edges(lambda: last_returns, data)
+                for j, day, edge_index in self._evaluation_graphs(data):
                     x, y = data.day_tensor(day)
                     t = float(len(data.train_days) + j) / data.total_days
                     out = model.forward_instrumented(x, edge_index, time_step=t)

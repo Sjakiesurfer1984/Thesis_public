@@ -237,6 +237,7 @@ class Tier2TGNTrainer:
             edge_weights=edge_weights,
             dates=dates,
             tickers=list(data.tickers),
+            graph_build_dates=build_labels,
         ).write(
             _cp(job.tier, job.seed, job.checkpoint_idx, job.job_type, job.hyperparams),
             storage,

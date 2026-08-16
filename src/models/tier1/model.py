@@ -38,7 +38,7 @@ class Tier1GCN(nn.Module):
 
     def __init__(self, in_dim: int = 6, hidden_dim: int = 64, dropout: float = 0.2) -> None:
         super().__init__()
-        # Layer 1: projects 6 raw features to 64-dim hidden space, aggregating
+        # Layer 1: projects the 6 engineered features to 64-dim hidden space, aggregating
         # neighbour information through the graph structure
         self.conv1 = GCNConv(in_dim, hidden_dim)
         # Layer 2: a second round of neighbourhood aggregation in the 64-dim space

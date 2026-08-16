@@ -163,3 +163,100 @@ def test_reset_clears_the_weights_too():
     s.reset()
     assert s.current_edge_weights is None
     assert s.last_build_label is None
+
+
+# ------------------------------------- the future-perturbation proof (P1.7)
+def _correlated_panel(n_days: int, n_tickers: int, seed: int = 7):
+    """A panel with genuine cross-sectional structure, so the thresholded
+    graph is neither empty nor complete and a change would be visible."""
+    rng = np.random.default_rng(seed)
+    days = pd.bdate_range("2020-01-01", periods=n_days)
+    market = rng.normal(size=n_days)
+    return {
+        f"T{i}": pd.Series(
+            (0.3 + 0.1 * i) * market + rng.normal(size=n_days), index=days
+        )
+        for i in range(n_tickers)
+    }
+
+
+def test_perturbing_future_returns_cannot_change_an_earlier_graph():
+    """Recommendation 8 of the review: prove that no future observation can
+    reach backwards into an earlier output.
+
+    The graph is built from returns up to a cutoff. Every observation after
+    that cutoff is then replaced with noise of a different scale, and the graph
+    is rebuilt from the same cutoff. If the edge set or the correlations move,
+    something downstream of the cutoff was being read.
+    """
+    pytest.importorskip("torch")
+    from src.common.graph_strategies.rolling_correlation import RollingCorrelationStrategy
+
+    n_days, n_tickers, cutoff = 200, 8, 120
+    panel = _correlated_panel(n_days, n_tickers)
+
+    def build_from(p, upto):
+        s = RollingCorrelationStrategy(threshold=0.2, window_days=60, recompute_every=20)
+        edge_index = s.build({t: v.iloc[: upto + 1] for t, v in p.items()})
+        return edge_index.numpy().copy(), s.current_edge_weights.copy()
+
+    edges_before, weights_before = build_from(panel, cutoff)
+
+    rng = np.random.default_rng(999)
+    perturbed = {
+        t: pd.concat([
+            v.iloc[: cutoff + 1],
+            pd.Series(rng.normal(scale=50.0, size=n_days - cutoff - 1),
+                      index=v.index[cutoff + 1:]),
+        ])
+        for t, v in panel.items()
+    }
+    edges_after, weights_after = build_from(perturbed, cutoff)
+
+    assert np.array_equal(edges_before, edges_after), "future returns changed the edge set"
+    assert np.allclose(weights_before, weights_after), "future returns changed the correlations"
+
+
+def test_the_graph_does_not_change_before_a_scheduled_refresh():
+    """The 20-day cadence is a claim in the thesis, not just an optimisation.
+    A graph that quietly rebuilt every day would use more recent information
+    than the method section says it does."""
+    pytest.importorskip("torch")
+    from src.common.graph_strategies.rolling_correlation import RollingCorrelationStrategy
+
+    panel = _correlated_panel(200, 8)
+    s = RollingCorrelationStrategy(threshold=0.2, window_days=60, recompute_every=20)
+
+    first = s.maybe_recompute(lambda: {t: v.iloc[:121] for t, v in panel.items()},
+                              day_label="day-0").numpy().copy()
+
+    # 19 further days, each offering strictly more data. None may be used.
+    for j in range(1, 20):
+        got = s.maybe_recompute(
+            lambda j=j: {t: v.iloc[: 121 + j] for t, v in panel.items()},
+            day_label=f"day-{j}",
+        ).numpy()
+        assert np.array_equal(first, got), f"graph rebuilt early, on day {j}"
+
+    # the twentieth call is the scheduled refresh
+    after = s.maybe_recompute(
+        lambda: {t: v.iloc[:141] for t, v in panel.items()}, day_label="day-20"
+    ).numpy()
+    assert s.last_build_label == "day-20", "refresh happened but was not recorded"
+    assert after.shape[0] == 2
+
+
+def test_the_build_label_identifies_which_graph_produced_a_prediction():
+    """P1.2. A topology is reused for up to 20 evaluation days, so the
+    prediction date alone does not identify the topology. The build label must
+    stay pinned to the day the active graph was built."""
+    pytest.importorskip("torch")
+    from src.common.graph_strategies.rolling_correlation import RollingCorrelationStrategy
+
+    panel = _correlated_panel(200, 6)
+    s = RollingCorrelationStrategy(threshold=0.2, window_days=60, recompute_every=20)
+    s.maybe_recompute(lambda: {t: v.iloc[:121] for t, v in panel.items()}, day_label="2022-01-03")
+    for j in range(1, 15):
+        s.maybe_recompute(lambda j=j: {t: v.iloc[: 121 + j] for t, v in panel.items()},
+                          day_label=f"2022-01-{3 + j:02d}")
+        assert s.last_build_label == "2022-01-03", "build label drifted with the evaluation day"

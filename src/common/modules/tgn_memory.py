@@ -150,7 +150,19 @@ class TGNMemoryModule(nn.Module):
         self.memory = torch.zeros_like(self.memory)
 
     def detach_memory(self) -> None:
-        """Detach from computation graph. Truncated BPTT between days."""
+        """Detach persistent memory after each daily optimisation step.
+
+        Memory is carried forward across trading days, so the forward state is
+        genuinely persistent, but the computational graph is cut at each day
+        boundary and gradients are not propagated across it. Training therefore
+        uses one-step truncated backpropagation through time with persistent
+        forward state.
+
+        This is deliberate and is the standard TGN treatment. It is recorded
+        here because "memory persists across time" invites the reader to assume
+        gradients flow through the sequence, and they do not. Addresses P1.6 of
+        the critical review; the thesis carries the matching sentence in 3.4.5.
+        """
         self.memory = self.memory.detach()
 
 

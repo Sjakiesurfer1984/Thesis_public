@@ -35,23 +35,26 @@ class InstrumentedOutput:
     """
     predictions: torch.Tensor           # (N,) scalar volatility per stock
     attention_weights: torch.Tensor     # (H, N, N) softmax attention (the inferred graph)
-    attention_logits: torch.Tensor      # (H, N, N) pre-softmax scores (confidence information)
+    attention_logits: torch.Tensor      # (H, N, N) pre-softmax pairwise compatibility scores
     attention_output: torch.Tensor      # (N, d_model) what the graph told each stock
     memory_before: torch.Tensor         # (N, d_model) memory state BEFORE this day's GRU update
     memory_after: torch.Tensor          # (N, d_model) memory state AFTER this day's GRU update
     update_gate: torch.Tensor           # (N, d_model) GRU update gate (forgetting rate)
     reset_gate: torch.Tensor            # (N, d_model) GRU reset gate
-    input_features: torch.Tensor        # (N, in_dim) pass-through of raw features for archival
+    input_features: torch.Tensor        # (N, in_dim) pass-through of the engineered features, for archival
 
 
 class LatentGraphAttention(nn.Module):
-    """Multi-head self-attention over raw features. The attention score matrix
+    """Multi-head self-attention over the current six-dimensional engineered
+    feature representation, not over raw OHLCV. The attention score matrix
     IS the inferred latent graph: continuous, asymmetric, recomputed per timestep.
 
     INSTRUMENTATION: when return_logits=True, also returns the pre-softmax
     QK^T/sqrt(dk) scores. These contain magnitude information that softmax
     destroys. A score of 15.0 vs 2.0 both become relative weights after
-    softmax, but the raw magnitude indicates confidence.
+    softmax. Their absolute magnitude indicates nothing: softmax is
+    invariant to adding a constant across a row, so a large logit is not a
+    confident edge. They are pairwise compatibility scores and nothing more.
     """
 
     def __init__(
@@ -176,7 +179,7 @@ class Tier3LatentTGN(nn.Module):
 
         Used during test-period evaluation only. Captures:
         - attention weights (softmax output) = the inferred graph
-        - attention logits (pre-softmax) = edge confidence
+        - attention logits (pre-softmax) = pairwise compatibility scores, not confidence
         - attention output = what the graph told each stock
         - memory before and after the GRU update
         - GRU update and reset gate activations

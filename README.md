@@ -28,10 +28,13 @@ docker compose -f docker/docker-compose.local.yml up worker reaper
 
 ## Status
 
-Tier 1's model is real and tested (two-layer GCN, static correlation
-graph, ~4,700 params, matches the thesis spec). Tiers 2, 3, and 4 are
-scaffolded but still route to a stub pending their model code. See
-`docs/ARCHITECTURE.md` section 9 for the exact current state.
+Tiers 1 to 5 have implemented training and evaluation paths. Tier 5 is
+recorded as the integer 5 and read as "Tier 2B": Tier 2's model on a
+complete graph, the ablation that makes Hypothesis 2 attributable. Local
+and cloud smoke-test configs exercise the same model, walk-forward,
+artifact and instrumentation interfaces at reduced scale. Production runs
+must use a commit whose temporal information-set tests pass:
+tests/test_temporal_boundaries.py.
 
 
 

@@ -1,4 +1,4 @@
-# Tier 5: Tier 2's TGN on a complete graph. The H2 ablation.
+# Tier 2B (the integer 5): Tier 2's TGN on a complete graph. The H2 ablation.
 #
 # Identical to tier2_azure_test.yaml except that no graph parameters appear, because
 # a complete graph has no threshold, no window and no refresh cadence, and
@@ -9,6 +9,7 @@
 # replaces them with Tier 2's Grid C winner, per inherits_hyperparams_from_tier.
 
 tier: 5
+display_name: "Tier 2B"
 
 # Architecture, identical to Tier 2
 in_dim: 6

@@ -275,13 +275,19 @@ class AttentionGraphReader:
 
         Returns a dict with keys:
             'attention_weights': (D, H, N, N) float16 - softmax attention (the inferred graph)
-            'attention_logits': (D, H, N, N) float16 - pre-softmax scores (edge confidence)
+            'attention_logits': (D, H, N, N) float16 - pre-softmax pairwise compatibility
+                                scores. NOT probabilities and NOT calibrated
+                                confidence: softmax is invariant to adding a
+                                constant across a row, so absolute magnitude
+                                carries no confidence interpretation
             'attention_output': (D, N, d_model) float16 - what the graph told each stock
             'memory_before': (D, N, d_model) float16 - memory state before GRU update
             'memory_after': (D, N, d_model) float16 - memory state after GRU update
             'update_gate': (D, N, d_model) float16 - GRU update gate (forgetting rate)
             'reset_gate': (D, N, d_model) float16 - GRU reset gate
-            'input_features': (D, N, 6) float32 - raw features per stock per day
+            'input_features': (D, N, 6) float32 - the six-dimensional engineered feature
+                              representation per stock per day. Not raw OHLCV:
+                              each is a 60-day rolling per-equity z-score
             'predictions': (D, N) float32 - model output
             'targets': (D, N) float32 - actual 5-day realised volatility
             'residuals': (D, N) float32 - predictions minus targets

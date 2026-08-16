@@ -2,7 +2,8 @@
 
 Single responsibility: implement TierTrainer for the thesis contribution.
 No explicit graph input - the attention mechanism infers the latent graph
-from raw features at every timestep. Manages GRU memory lifecycle.
+from the current six-dimensional engineered feature representation at every
+timestep, not from raw OHLCV. Manages GRU memory lifecycle.
 Full instrumented capture in post_hook.
 """
 from __future__ import annotations

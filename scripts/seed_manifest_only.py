@@ -199,7 +199,8 @@ def main() -> int:
 
     print(f"env          : {args.env}")
     print(f"infra        : {infra_path}")
-    print(f"tiers found  : {sorted(model_configs)}")
+    print("tiers found  : " + ", ".join(
+        f"{t} = {model_configs[t].label}" for t in sorted(model_configs)))
     print(f"storage      : {[(t, infra.storage.buckets.get(t)) for t in sorted(model_configs)]}")
     print()
 

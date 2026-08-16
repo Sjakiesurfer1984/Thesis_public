@@ -1,9 +1,9 @@
-"""Tier 5, the complete-graph ablation of Tier 2.
+"""Tier 2B, the complete-graph ablation of Tier 2. Integer 5 in the database.
 
-Tier 5 exists to make Hypothesis 2 attributable. Its whole value depends on
+Tier 2B exists to make Hypothesis 2 attributable. Its whole value depends on
 exactly one thing differing from Tier 2, so these tests check that one thing
 differs and that nothing else does. A test suite that only checked the strategy
-would miss the failure mode that matters: Tier 5 quietly sweeping its own
+would miss the failure mode that matters: Tier 2B quietly sweeping its own
 hyperparameters, or waiting on a Grid C that never runs.
 """
 from __future__ import annotations
@@ -97,13 +97,13 @@ def test_reset_clears_the_complete_graph():
 
 
 # ------------------------------------------------------- the injected trainer
-def test_tier5_uses_the_same_model_as_tier2():
-    """No Tier 5 model file. If one ever appears, this fails and it should."""
+def test_tier2b_uses_the_same_model_as_tier2():
+    """No Tier 2B model file. If one ever appears, this fails and it should."""
     pytest.importorskip("torch")
-    import src.models.tier5.train_unit as t5
+    import src.models.tier2b.train_unit as t2b
     from src.models.tier2.trainer import Tier2TGNTrainer
 
-    trainer = Tier2TGNTrainer(graph_strategy_factory=t5._complete_graph_from)
+    trainer = Tier2TGNTrainer(graph_strategy_factory=t2b._complete_graph_from)
     from src.common.graph_strategies.complete_graph import CompleteGraphStrategy
     assert isinstance(trainer._graph_strategy_factory({}), CompleteGraphStrategy)
 
@@ -121,7 +121,7 @@ def test_tier2_default_factory_is_still_the_rolling_graph():
 
 
 # ------------------------------------------------------------- the experiment
-def test_tier5_config_opts_out_of_grid_c_and_inherits_from_tier2(tmp_path):
+def test_tier2b_config_opts_out_of_grid_c_and_inherits_from_tier2(tmp_path):
     mc = load_model_config("configs/models/tier5_production.yaml")
     assert mc.tier == 5
     assert mc.participates_in_hyperparameter_sweep is False
@@ -129,6 +129,15 @@ def test_tier5_config_opts_out_of_grid_c_and_inherits_from_tier2(tmp_path):
     assert mc.hyperparam_source_tier == 2
     assert mc.requires_threshold_sweep is False
     assert mc.correlation_threshold is None, "a complete graph has no threshold"
+    assert mc.display_name == "Tier 2B"
+    assert mc.label == "Tier 2B", "humans read the label, the database reads the tier"
+
+
+def test_every_other_tier_falls_back_to_the_obvious_label():
+    for t in (1, 2, 3, 4):
+        mc = load_model_config(f"configs/models/tier{t}_production.yaml")
+        assert mc.display_name is None
+        assert mc.label == f"Tier {t}"
 
 
 def test_tier2_config_is_unchanged():
@@ -138,7 +147,7 @@ def test_tier2_config_is_unchanged():
     assert mc.requires_threshold_sweep is True
 
 
-def test_grid_c_generates_no_jobs_for_tier5():
+def test_grid_c_generates_no_jobs_for_tier2b():
     pytest.importorskip("psycopg2")
     from src.common.config.experiment import HyperparameterConfig
     from src.orchestration.seeders.hyperparameter import HyperparameterSeeder
@@ -156,7 +165,7 @@ def test_grid_c_generates_no_jobs_for_tier5():
     assert len(jobs) == 9 + 27 * 3 == 90
 
 
-def test_grid_a_makes_tier5_wait_for_tier2s_grid_c():
+def test_grid_a_makes_tier2b_wait_for_tier2s_grid_c():
     pytest.importorskip("psycopg2")
     from src.orchestration.seeders.walkforward import WalkForwardSeeder
     from src.common.config.experiment import load_experiment_config as _load
@@ -167,12 +176,12 @@ def test_grid_a_makes_tier5_wait_for_tier2s_grid_c():
     jobs = WalkForwardSeeder(exp, cfgs).generate()
 
     prereqs = {j.tier: j.prerequisite_set for j in jobs}
-    assert prereqs[5] == "gridc:tier2", "Tier 5 must wait for Tier 2's Grid C"
+    assert prereqs[5] == "gridc:tier2", "Tier 2B must wait for Tier 2's Grid C"
     assert prereqs[2] == "gridb:tier2", "Tier 2 still waits for its own Grid B"
     assert prereqs[3] == "gridc:tier3"
 
 
-def test_grid_a_job_count_is_650_with_tier5():
+def test_grid_a_job_count_is_650_with_tier2b():
     pytest.importorskip("psycopg2")
     from src.orchestration.seeders.walkforward import WalkForwardSeeder
     from src.common.config.experiment import load_experiment_config as _load

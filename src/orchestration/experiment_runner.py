@@ -149,7 +149,7 @@ class ExperimentRunner:
         import src.models.tier2.train_unit  # noqa: F401  (registers tier 2)
         import src.models.tier3.train_unit  # noqa: F401  (registers tier 3)
         import src.models.tier4.train_unit  # noqa: F401  (registers tier 4)
-        import src.models.tier5.train_unit  # noqa: F401  (registers tier 5)
+        import src.models.tier2b.train_unit  # noqa: F401  (registers Tier 2B, the integer 5)
 
         from src.orchestration.tier_registry import build_train_fn_for
 

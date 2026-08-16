@@ -35,6 +35,10 @@ import torch
 import torch.nn as nn
 
 from src.common.training.early_stopping import EarlyStopping
+from src.common.training.information_set import (
+    GRAPH_LOOKAHEAD_BUFFER_DAYS,
+    TARGET_HORIZON_DAYS,
+)
 from src.common.training.manifest import JobRecord
 from src.common.training.storage_repository import StorageRepository
 from src.common.training.train_data import TrainValData
@@ -139,6 +143,13 @@ class MetadataWriter:
             # the universe changes between runs.
             "num_tickers": len(self._data.tickers),
             "tickers": self._data.tickers,
+            # Information-set policy in force for this artifact. P2.2 of the
+            # critical review: an artifact that does not record which temporal
+            # rules produced it cannot be checked for leakage after the fact,
+            # and these two constants are the whole policy.
+            "target_horizon_days": TARGET_HORIZON_DAYS,
+            "graph_lookahead_buffer_days": GRAPH_LOOKAHEAD_BUFFER_DAYS,
+            "information_set_policy": "src/common/training/information_set.py",
         }
         storage.save(
             f"{prefix}/metadata.json",
@@ -460,28 +471,54 @@ class MemoryTensorWriter:
 
 
 class GraphStructureWriter:
-    """Writes graph.npz: the materialised edge_index for Tier 2.
+    """Writes graph.npz: Tier 2's EXTERNAL correlation topology, the edge set
+    supplied to the GAT. Addresses P1.2 and P1.3 of the critical review.
 
-    Tier 2 uses a threshold-based rolling correlation graph that is
-    recomputed every 20 trading days. This writer captures the graph
-    at each val day so the exact relational structure used for each
-    prediction can be reconstructed during analysis.
+    Tier 2 has two relational objects and they are not the same thing:
 
-    Not used by Tier 3 (the latent graph is never materialised) or
-    Tiers 1/4 (no dynamic graph).
+      the correlation topology, a thresholded rolling Pearson matrix rebuilt
+      every 20 trading days, which decides WHICH pairs may exchange
+      information at all; and
+
+      the learned GAT attention weights over that topology, which decide HOW
+      MUCH each admitted pair contributes.
+
+    This writer persists the first. The second is captured separately by the
+    instrumentation path. Calling both "the graph" is what made the Tier 2
+    against Tier 3 comparison ambiguous in the first place, so the array names
+    here say which one they are.
+
+    graph_build_dates is the reproducibility field. A topology is reused for
+    up to 20 evaluation days, so knowing the day a prediction was made is not
+    enough to know which topology produced it. This records, per evaluation
+    day, the day whose returns the active topology was built from.
+
+    Arrays written
+    --------------
+    correlation_graph_edges  object array, one (2, num_edges) int32 per day
+    correlation_values       object array, one (num_edges,) float32 per day,
+                             the absolute Pearson correlation of each edge
+    dates                    (num_days,) the evaluation day
+    graph_build_dates        (num_days,) the day the active topology was built
+    tickers                  (N,) column order for the node indices
+
+    Not used by Tier 3, whose latent graph is never materialised as an edge
+    set, or by Tiers 1 and 4, which have no dynamic topology.
     """
 
     def __init__(
         self,
-        edge_indices: list[np.ndarray],  # one (2, num_edges) per day
-        edge_weights: list[np.ndarray],  # one (num_edges,) per day
+        edge_indices: list[np.ndarray],   # one (2, num_edges) per day
+        edge_weights: list[np.ndarray],   # one (num_edges,) per day
         dates: list[str],
         tickers: list[str],
+        graph_build_dates: list[str] | None = None,
     ) -> None:
         self._edge_indices = edge_indices
         self._edge_weights = edge_weights
         self._dates = dates
         self._tickers = tickers
+        self._build_dates = graph_build_dates or ["unknown"] * len(dates)
 
     def write(self, prefix: str, storage: StorageRepository) -> None:
         buf = io.BytesIO()
@@ -489,9 +526,10 @@ class GraphStructureWriter:
         # so store as an object array rather than stacking.
         np.savez_compressed(
             buf,
-            edge_indices=np.array(self._edge_indices, dtype=object),
-            edge_weights=np.array(self._edge_weights, dtype=object),
+            correlation_graph_edges=np.array(self._edge_indices, dtype=object),
+            correlation_values=np.array(self._edge_weights, dtype=object),
             dates=np.array(self._dates, dtype="U10"),
+            graph_build_dates=np.array(self._build_dates, dtype="U16"),
             tickers=np.array(self._tickers, dtype="U10"),
         )
         storage.save(f"{prefix}/graph.npz", buf.getvalue())

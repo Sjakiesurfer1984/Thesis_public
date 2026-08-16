@@ -75,10 +75,26 @@ class ModelConfig:
     participates_in_hyperparameter_sweep: bool = True
     inherits_hyperparams_from_tier: Optional[int] = None
 
+    # display_name: what a human calls this tier, in the thesis, in figures and
+    # in logs. It exists because the tier number is a database key and a human
+    # label at the same time, and those two jobs have now come apart. The
+    # complete-graph ablation is the integer 5 to the manifest, whose `tier`
+    # column is an INTEGER and whose dedupe_key is built from it, but it is
+    # "Tier 2B" to a reader, because it is Tier 2 with one thing removed and
+    # calling it Tier 5 implies a fifth architecture that does not exist.
+    # None means the obvious thing, "Tier {tier}".
+    display_name: Optional[str] = None
+
     @property
     def hyperparam_source_tier(self) -> int:
         """The tier whose Grid C winner this tier's Grid A should use."""
         return self.inherits_hyperparams_from_tier or self.tier
+
+    @property
+    def label(self) -> str:
+        """Human-facing name. Use this everywhere a person will read it, and
+        use `tier` everywhere a machine will key on it."""
+        return self.display_name or f"Tier {self.tier}"
 
 
 def load_model_config(path: str) -> ModelConfig:
@@ -111,6 +127,9 @@ def load_model_config(path: str) -> ModelConfig:
         inherits_hyperparams_from_tier=(
             int(raw["inherits_hyperparams_from_tier"])
             if raw.get("inherits_hyperparams_from_tier") is not None else None
+        ),
+        display_name=(
+            str(raw["display_name"]) if raw.get("display_name") else None
         ),
     )
 

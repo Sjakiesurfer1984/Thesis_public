@@ -520,14 +520,35 @@ class GraphStructureWriter:
         self._tickers = tickers
         self._build_dates = graph_build_dates or ["unknown"] * len(dates)
 
+    @staticmethod
+    def _pack_ragged(arrays: list[np.ndarray]) -> np.ndarray:
+        """A (num_days,) object array, one entry per day, regardless of shape.
+
+        np.array(list, dtype=object) is the obvious spelling and it is wrong
+        twice over. When the per-day arrays differ in shape, which is the
+        normal case for a rolling graph whose edge count moves at every
+        refresh, it raises "could not broadcast input array" -- found live in
+        the 16 August local run, where every Tier 2 graph.npz write failed
+        while everything around it succeeded. And when the per-day arrays all
+        share one shape, the complete-graph case, it silently builds a stacked
+        (num_days, 2, E) block instead of a (num_days,) object array, so the
+        two tiers' files would not even have had the same layout.
+        Preallocating the object array and filling it produces (num_days,)
+        in both cases.
+        """
+        packed = np.empty(len(arrays), dtype=object)
+        for i, a in enumerate(arrays):
+            packed[i] = a
+        return packed
+
     def write(self, prefix: str, storage: StorageRepository) -> None:
         buf = io.BytesIO()
         # Edge lists are variable-length per day (graph density varies),
         # so store as an object array rather than stacking.
         np.savez_compressed(
             buf,
-            correlation_graph_edges=np.array(self._edge_indices, dtype=object),
-            correlation_values=np.array(self._edge_weights, dtype=object),
+            correlation_graph_edges=self._pack_ragged(self._edge_indices),
+            correlation_values=self._pack_ragged(self._edge_weights),
             dates=np.array(self._dates, dtype="U10"),
             graph_build_dates=np.array(self._build_dates, dtype="U16"),
             tickers=np.array(self._tickers, dtype="U10"),

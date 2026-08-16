@@ -67,6 +67,7 @@ services:
           "configs/models/tier2_local.yaml",
           "configs/models/tier3_local.yaml",
           "configs/models/tier4_local.yaml",
+          "configs/models/tier5_local.yaml",
         "--hyperparameter", "configs/experiments/hyperparameter_local.yaml",
         "--threshold", "configs/experiments/threshold_local.yaml",
         "--walkforward", "configs/experiments/walkforward_local.yaml",

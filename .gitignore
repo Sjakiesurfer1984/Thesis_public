@@ -35,3 +35,5 @@ azure_results/
 # Downloaded Azure results (never commit)
 azure_run_final/
 
+
+local_run*.log

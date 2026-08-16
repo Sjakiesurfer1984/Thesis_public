@@ -13,12 +13,13 @@ storage:
     2: "tier2-local"
     3: "tier3-local"
     4: "tier4-local"
-    5: "tier2b-local"       # Tier 2B, the integer 5
+    5: "tier5-local"       # Tier 2B, the integer 5
 
 worker:
   device: "cpu"
   heartbeat_interval_seconds: 5
   stale_timeout_seconds: 20
+
 
 
 

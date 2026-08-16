@@ -22,7 +22,7 @@ github:
 
 # The tiers that exist. Container names and model config paths are derived
 # from this list, so this is the only place tier count is declared.
-tiers: [1, 2, 3, 4]
+tiers: [1, 2, 3, 4, 5]
 
 # Credentials that are NOT secret live here. The secret (DB password) and
 # the optional resource suffix live in .env.azure, never in git.
@@ -125,3 +125,4 @@ environments:
       image: "microsoft-dsvm:ubuntu-hpc:2204:latest"
       gpu: true
     wandb_mode: "online"
+

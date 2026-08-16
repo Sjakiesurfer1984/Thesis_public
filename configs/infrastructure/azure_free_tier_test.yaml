@@ -15,12 +15,13 @@ storage:
     2: "thesis-tier2-test"
     3: "thesis-tier3-test"
     4: "thesis-tier4-test"
-    5: "thesis-tier2b-test"   # Tier 2B, the integer 5
+    5: "thesis-tier5-test"   # Tier 2B, the integer 5
 
 worker:
   device: "cuda"
   heartbeat_interval_seconds: 30
   stale_timeout_seconds: 300
+
 
 
 

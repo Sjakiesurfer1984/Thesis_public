@@ -161,6 +161,7 @@ class ExperimentRunner:
                 device=self._infra.device,
                 db_dsn=self._infra.db_dsn,
                 schedule=self._wf_experiment,
+                edge_table_seeds=self._infra.edge_table_seeds,
             )
             storage = build_storage_repository_from_infra(self._infra, tier)
             train_fn = build_train_fn_for(tier, context)

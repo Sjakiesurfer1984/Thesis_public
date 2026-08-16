@@ -56,6 +56,10 @@ class TrainContext:
     db_dsn: str                    # for instrumentation writer (Tiers 2, 3)
     schedule: WalkForwardConfig    # locked train/val/test date boundaries
 
+    # E1b: which seeds write attention_graph_edges rows. From the
+    # infrastructure config; see InfrastructureConfig.edge_table_seeds.
+    edge_table_seeds: tuple = (0, 1)
+
 
 
 

@@ -86,6 +86,7 @@ class InstrumentedWriter:
         job_type: str = "walkforward",
         top_k: int = DEFAULT_TOP_K,
         batch_size: int = DEFAULT_BATCH_SIZE,
+        edge_table_seeds: "tuple[int, ...] | list[int] | None" = None,
     ) -> None:
         self._storage = storage
         self._conn = db_conn
@@ -97,6 +98,24 @@ class InstrumentedWriter:
         self._prefix = prefix
         self._top_k = top_k
         self._batch_size = batch_size
+        # E1b. The sparse edge table is a per-day, per-company, per-head top-K
+        # extract of the dense archive. In July it reached 254,345,200 rows,
+        # about 60 GB inside Azure Postgres, and every row was inserted while
+        # the run was live. It contains nothing original: every row is
+        # recomputable from attention.npz, which is kept for ALL seeds. So the
+        # edge rows are written only for the seeds named here, fixed in
+        # advance so the choice is blind rather than made after seeing the
+        # results. Two seeds is the minimum that lets a "who attends to whom"
+        # observation be checked for stability with a SQL join; anything that
+        # needs more seeds than that has graduated to the dense archives.
+        # None means every seed, preserving the old behaviour for callers
+        # that do not pass the parameter.
+        #
+        # Meta rows and daily_statistics are NOT gated: they are tiny, and
+        # they are what Chapter 6 reads, so they stay on every seed.
+        self._edge_table_seeds = (
+            None if edge_table_seeds is None else tuple(int(x) for x in edge_table_seeds)
+        )
         self._buffer: list[DayCapture] = []
         self._prev_memory: Optional[np.ndarray] = None  # for memory drift computation
 
@@ -172,8 +191,16 @@ class InstrumentedWriter:
                     continue  # idempotent: already exists
                 meta_id = row[0]
 
-                # Sparse top-K edges
-                edge_rows = self._extract_top_k(meta_id, capture.attention_weights)
+                # Sparse top-K edges, only for the seeds elected into the
+                # table (E1b). All other artefacts for this day are unaffected.
+                write_edges = (
+                    self._edge_table_seeds is None
+                    or self._seed in self._edge_table_seeds
+                )
+                edge_rows = (
+                    self._extract_top_k(meta_id, capture.attention_weights)
+                    if write_edges else []
+                )
                 if edge_rows:
                     psycopg2.extras.execute_values(
                         cur,

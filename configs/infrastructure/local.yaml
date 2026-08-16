@@ -13,22 +13,18 @@ storage:
     2: "tier2-local"
     3: "tier3-local"
     4: "tier4-local"
-    5: "tier5-local"       # Tier 2B, the integer 5
+    5: "tier2b-local"       # Tier 2B, the integer 5
 
 worker:
   device: "cpu"
   heartbeat_interval_seconds: 5
   stale_timeout_seconds: 20
 
-
-
-
-
-
-
-
-
-
-
-
-
+# E1b. The attention_graph_edges table is a top-K extract of the dense
+# attention.npz archives, which are kept for every seed regardless. July
+# wrote it for all ten seeds: 254,345,200 rows, about 60 GB inside Azure
+# Postgres. Edge rows are written only for the seeds below, fixed in
+# advance so the choice is blind. daily_statistics and the meta rows are
+# unaffected and cover every seed. Empty list disables the edge table.
+instrumentation:
+  edge_table_seeds: [0, 1]

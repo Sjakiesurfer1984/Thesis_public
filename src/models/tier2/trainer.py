@@ -277,6 +277,7 @@ class Tier2TGNTrainer:
                 tier=job.tier, seed=job.seed, checkpoint_idx=job.checkpoint_idx, job_type=job.job_type,
                 prefix=_cp(job.tier, job.seed, job.checkpoint_idx, job.job_type, job.hyperparams),
                 top_k=10, batch_size=50,
+                edge_table_seeds=context.edge_table_seeds,
             )
 
             model.eval()

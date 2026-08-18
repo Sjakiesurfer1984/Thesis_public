@@ -149,10 +149,18 @@ function Build-DeploymentConfig {
     $tiers  = $deployment.tiers
     $suffix = Get-ResourceSuffix -Secrets $Secrets   # optional per-person suffix
 
-    # Container names: prefix + tier + suffix, one per tier. Derived.
-    $containers = @($tiers | ForEach-Object {
-        "$($env.container_prefix)$_$($env.container_suffix)"
-    })
+    # Container names come from ONE place: the buckets map in the environment's
+    # infrastructure config, which is the map the running job actually writes
+    # with. Deriving them here as prefix+tier+suffix was a second source of
+    # truth and the two drifted: tier 5 derives to 'thesis-tier5' while the job
+    # writes to 'thesis-tier2b'. That provisioned an empty container, and the
+    # download step would have silently missed a whole tier of a four-day run.
+    # tests/test_container_naming_agreement.py asserts they cannot drift again.
+    $containerScript = Join-Path $ProvisionRepoRoot "scripts\helpers\container_names.py"
+    $containers = @(& python $containerScript --environment $Environment)
+    if ($LASTEXITCODE -ne 0 -or $containers.Count -eq 0) {
+        throw "Could not resolve container names for environment '$Environment'."
+    }
 
     # Model config paths: one per tier, using the model_suffix.
     $modelSuffix = ""

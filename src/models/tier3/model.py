@@ -12,6 +12,7 @@ that are computed anyway and normally thrown away after use. Exposing them
 costs zero additional compute. The only cost is storing them, which happens
 during the test evaluation phase only (740 days, ~600MB per seed).
 """
+
 from __future__ import annotations
 
 import math
@@ -33,15 +34,22 @@ class InstrumentedOutput:
     All tensors are detached from the computation graph (no gradients retained).
     This is the input to the expanded AttentionGraphWriter.
     """
-    predictions: torch.Tensor           # (N,) scalar volatility per stock
-    attention_weights: torch.Tensor     # (H, N, N) softmax attention (the inferred graph)
-    attention_logits: torch.Tensor      # (H, N, N) pre-softmax pairwise compatibility scores
-    attention_output: torch.Tensor      # (N, d_model) what the graph told each stock
-    memory_before: torch.Tensor         # (N, d_model) memory state BEFORE this day's GRU update
-    memory_after: torch.Tensor          # (N, d_model) memory state AFTER this day's GRU update
-    update_gate: torch.Tensor           # (N, d_model) GRU update gate (forgetting rate)
-    reset_gate: torch.Tensor            # (N, d_model) GRU reset gate
-    input_features: torch.Tensor        # (N, in_dim) pass-through of the engineered features, for archival
+
+    predictions: torch.Tensor  # (N,) scalar volatility per stock
+    attention_weights: torch.Tensor  # (H, N, N) softmax attention (the inferred graph)
+    attention_logits: (
+        torch.Tensor
+    )  # (H, N, N) pre-softmax pairwise compatibility scores
+    attention_output: torch.Tensor  # (N, d_model) what the graph told each stock
+    memory_before: (
+        torch.Tensor
+    )  # (N, d_model) memory state BEFORE this day's GRU update
+    memory_after: torch.Tensor  # (N, d_model) memory state AFTER this day's GRU update
+    update_gate: torch.Tensor  # (N, d_model) GRU update gate (forgetting rate)
+    reset_gate: torch.Tensor  # (N, d_model) GRU reset gate
+    input_features: (
+        torch.Tensor
+    )  # (N, in_dim) pass-through of the engineered features, for archival
 
 
 class LatentGraphAttention(nn.Module):
@@ -58,8 +66,12 @@ class LatentGraphAttention(nn.Module):
     """
 
     def __init__(
-        self, in_dim: int = 6, d_model: int = 64,
-        num_heads: int = 4, head_dim: int = 16, dropout: float = 0.1,
+        self,
+        in_dim: int = 6,
+        d_model: int = 64,
+        num_heads: int = 4,
+        head_dim: int = 16,
+        dropout: float = 0.1,
     ) -> None:
         super().__init__()
         self.num_heads = num_heads
@@ -72,7 +84,8 @@ class LatentGraphAttention(nn.Module):
         self.attn_dropout = nn.Dropout(dropout)
 
     def forward(
-        self, x: torch.Tensor,
+        self,
+        x: torch.Tensor,
         return_attention: bool = False,
         return_logits: bool = False,
     ) -> torch.Tensor | tuple:
@@ -93,7 +106,7 @@ class LatentGraphAttention(nn.Module):
 
         # Pre-softmax scores: QK^T / sqrt(d_k). Contains magnitude info.
         logits = torch.bmm(Q, K.transpose(1, 2)) / self.scale  # (H, N, N)
-        attn_weights = F.softmax(logits, dim=-1)                # (H, N, N)
+        attn_weights = F.softmax(logits, dim=-1)  # (H, N, N)
         attn_dropped = self.attn_dropout(attn_weights)
 
         out = torch.bmm(attn_dropped, V)
@@ -119,8 +132,13 @@ class Tier3LatentTGN(nn.Module):
     """
 
     def __init__(
-        self, num_stocks: int, in_dim: int = 6, d_model: int = 64,
-        num_heads: int = 4, time_dim: int = 16, dropout: float = 0.1,
+        self,
+        num_stocks: int,
+        in_dim: int = 6,
+        d_model: int = 64,
+        num_heads: int = 4,
+        time_dim: int = 16,
+        dropout: float = 0.1,
     ) -> None:
         super().__init__()
         self.d_model = d_model
@@ -128,12 +146,16 @@ class Tier3LatentTGN(nn.Module):
         message_dim = d_model + d_model + time_dim  # 64 + 64 + 16 = 144
 
         self.latent_attention = LatentGraphAttention(
-            in_dim=in_dim, d_model=d_model,
-            num_heads=num_heads, head_dim=d_model // num_heads,
+            in_dim=in_dim,
+            d_model=d_model,
+            num_heads=num_heads,
+            head_dim=d_model // num_heads,
             dropout=dropout,
         )
         self.memory_module = TGNMemoryModule(
-            num_stocks=num_stocks, memory_dim=d_model, message_dim=message_dim,
+            num_stocks=num_stocks,
+            memory_dim=d_model,
+            message_dim=message_dim,
         )
         self.time_encoding = TimeEncoding(num_frequencies=time_dim // 2)
         self.head = nn.Linear(d_model + d_model, 1)
@@ -163,7 +185,9 @@ class Tier3LatentTGN(nn.Module):
         time_enc = self.time_encoding(t).expand(N, -1)
         memory = self.memory_module.get_memory()
 
-        attn_output, attn_weights = self.latent_attention(features, return_attention=True)
+        attn_output, attn_weights = self.latent_attention(
+            features, return_attention=True
+        )
         message = torch.cat([attn_output, memory, time_enc], dim=-1)
         updated_memory = self.memory_module.update(message)
 
@@ -228,15 +252,3 @@ class Tier3LatentTGN(nn.Module):
 
     def detach_memory(self) -> None:
         self.memory_module.detach_memory()
-
-
-
-
-
-
-
-
-
-
-
-

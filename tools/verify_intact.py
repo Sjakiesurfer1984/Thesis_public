@@ -1,5 +1,5 @@
-﻿import os, psycopg2
-c = psycopg2.connect(host="thesis-manifest-dbpayg1.postgres.database.azure.com",
+import os, psycopg2
+c = psycopg2.connect(host="thesis-manifest-dbaug26.postgres.database.azure.com",
                      port=5432, dbname="manifest", user="pgadmin",
                      password=os.environ["PGPASSWORD"], sslmode="require")
 k = c.cursor()

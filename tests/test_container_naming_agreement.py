@@ -144,3 +144,51 @@ def test_the_tier5_container_disagreement_is_visible_in_config():
         f"tier 5 container changed to {actual!r}. The August run's artefacts "
         f"are in 'thesis-tier2b'."
     )
+
+
+# ---------------------------------------------------------------------------
+# Download profiles. A full run is ~42 GB and ~40 GB of that is the research
+# archive, so the default must be the light set or a laptop fills up mid-copy.
+# ---------------------------------------------------------------------------
+
+
+def _download_module():
+    import sys
+    sys.path.insert(0, str(REPO_ROOT / "scripts" / "helpers"))
+    import download_azure_results
+    return download_azure_results
+
+
+def test_results_profile_excludes_the_research_archive():
+    """attention.npz and memory.npz are ~95% of the bytes and are read by
+    nothing in the analysis pipeline. Pulling them by default is what filled
+    the disk."""
+    d = _download_module()
+    results = d.PROFILES["results"]
+    assert not d.wanted("tier3/seed0/checkpoint0/walkforward/attention.npz", results)
+    assert not d.wanted("tier3/seed0/checkpoint0/walkforward/memory.npz", results)
+
+
+def test_results_profile_includes_everything_the_analysis_reads():
+    """LocalPredictionsRepository needs predictions.npz; the audit needs
+    metadata.json for P0.1 and graph.npz for P0.2; metrics.json and
+    training_curve.json carry the per-job summary and convergence."""
+    d = _download_module()
+    results = d.PROFILES["results"]
+    for name in ("predictions.npz", "metadata.json", "metrics.json",
+                 "training_curve.json", "graph.npz"):
+        assert d.wanted(f"tier3/seed0/checkpoint0/walkforward/{name}", results), name
+
+
+def test_all_profile_filters_nothing():
+    d = _download_module()
+    assert d.PROFILES["all"] is None
+    assert d.wanted("anything/at/all.bin", d.PROFILES["all"])
+
+
+def test_default_profile_is_the_light_one():
+    """A default that fills the disk is a defect, not a preference."""
+    import argparse, sys
+    sys.path.insert(0, str(REPO_ROOT / "scripts" / "helpers"))
+    src = (REPO_ROOT / "scripts" / "helpers" / "download_azure_results.py").read_text(encoding="utf-8")
+    assert 'default="results"' in src, "the default profile must not be 'all'"

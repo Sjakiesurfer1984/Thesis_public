@@ -39,3 +39,8 @@ azure_run_final/
 local_run*.log
 
 local_run*.log
+
+# Licensed CRSP data (via WRDS) and run artefacts: never commit
+data/
+azure_results/
+codebase.txt
